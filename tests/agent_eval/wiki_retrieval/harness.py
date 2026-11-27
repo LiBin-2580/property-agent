@@ -372,6 +372,17 @@ class WikiMetrics:
 
 
 _NUMBER_TOKEN = re.compile(r"\d+(?:\.\d+)?")
+_LIST_MARKER = re.compile(r"(?m)^\s*\d+[.、]\s+")
+
+
+def _missing_numbers(result: CaseResult) -> list[str]:
+    """返回回答正文中无法回溯到引用章节原文的数字 token（排除行首列表编号）。"""
+    delivered = result.diagnostics.get("deliveredSections", {})
+    cited_text = "".join(
+        delivered.get(source.get("sectionId", ""), "") for source in result.reply_sources
+    )
+    body = _LIST_MARKER.sub("", result.answer_content)
+    return [token for token in _NUMBER_TOKEN.findall(body) if token not in cited_text]
 
 
 def _faithful(result: CaseResult) -> bool:
@@ -379,12 +390,12 @@ def _faithful(result: CaseResult) -> bool:
 
     这是确定性证据落地检查，不替代语义正确性人工评审：
     1. 所有引用 sectionId 属于本次真实下发章节，snippet 为章节原文子串；
-    2. 回答正文中的每个数字 token 必须能在被引用章节原文中找到。
+    2. 回答正文中的每个业务数字 token（排除行首 Markdown 有序列表序号如 `1. `）
+       必须能在被引用章节原文中找到。
     """
     delivered = result.diagnostics.get("deliveredSections", {})
     if not result.reply_sources or not delivered:
         return False
-    cited_text = ""
     for source in result.reply_sources:
         section_id = source.get("sectionId")
         snippet = source.get("snippet")
@@ -394,11 +405,7 @@ def _faithful(result: CaseResult) -> bool:
             return False
         if snippet.strip() not in delivered[section_id]:
             return False
-        cited_text += delivered[section_id]
-    for token in _NUMBER_TOKEN.findall(result.answer_content):
-        if token not in cited_text:
-            return False
-    return True
+    return not _missing_numbers(result)
 
 
 def evaluate(results: list[CaseResult], cases: list[dict[str, Any]]) -> WikiMetrics:
@@ -480,7 +487,10 @@ def build_report(
                 "answerable": result.answerable,
                 "selectedPages": result.selected_pages,
                 "gapReason": result.gap_reason,
+                "errorCode": result.error_code,
                 "sourceSectionIds": [s.get("sectionId") for s in result.reply_sources],
+                "faithful": _faithful(result) if result.reply_sources else None,
+                "missingNumbers": _missing_numbers(result) if result.reply_sources else [],
                 "modelCalls": result.model_calls,
                 "error": result.error,
             }

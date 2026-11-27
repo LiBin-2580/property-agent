@@ -4,7 +4,7 @@
 - 日期：2026-11-27
 - 数据集：`tests/agent_eval/wiki_retrieval/`
 - 评测入口：`python -m agent_eval.wiki_retrieval`（实现见 `tests/agent_eval/wiki_retrieval/harness.py`）
-- 结论：**真实模型评测尚未执行（环境缺少模型网关配置），不得判定 ADR-024 门槛 PASS**；离线基线仅用于数据集与指标管线校验。
+- 结论：**107 题真实模型（`deepseek-flash`）Live 评测已执行并通过全部 4 项数值门槛**（Recall@3 `1.000`、Precision@1 `0.957`、无答案识别率 `1.000`、回答忠实度 `1.000`、回答率 `1.000`、执行异常 `0`，退出码 `0`）；**负责人（李彬）已于 2026-11-27 确认认可该 107 题数据集口径与 Live 评测结果作为 ADR-024 Phase 1 门槛证据**。
 
 ## 1. 数据集
 
@@ -29,7 +29,7 @@
 - **Recall@3**：可回答题中，期望页（或 `acceptablePageIds` 任一页）出现在本轮 0～3 个候选页内的比例；门槛 `≥ 90%`。
 - **Precision@1**：可回答题中，候选页首位等于 `expectedPageId` 的比例；门槛 `≥ 85%`。
 - **无答案识别率**：无答案题中，最终 `knowledge_gap_reason` 为 `NO_MATCH`/`INSUFFICIENT`、未产出引用回复、且没有工具/模型基础设施错误码（`last_error_code` 为空）的比例；门槛 `100%`。工具失败或超时导致的转人工不得计为“正确识别无答案”。
-- **回答忠实度**：已产出引用回复中满足以下两项的比例：① 全部 `sectionId` 属于本次真实下发章节且 `snippet` 为对应章节原文子串；② 回答正文中的每个数字 token（金额/期限/比例等）都能在被引用章节原文中找到。门槛 `100%`。该指标验证“引用落地 + 数字不凭空编造”的确定性底线，不覆盖纯语义改写或政策推理正确性，不等同于人工语义评分。
+- **回答忠实度**：已产出引用回复中满足以下两项的比例：① 全部 `sectionId` 属于本次真实下发章节且 `snippet` 为对应章节原文子串；② 回答正文中的每个业务数字 token（金额/期限/比例/电话等，排除行首 Markdown 有序列表序号如 `1. ` / `2、`）都能在被引用章节原文中找到。门槛 `100%`。该指标验证“引用落地 + 数字不凭空编造”的确定性底线，不覆盖纯语义改写或政策推理正确性，不等同于人工语义评分。
 
 ## 3. 离线基线（mock，非模型质量）
 
@@ -59,9 +59,9 @@ PYTHONPATH=../agent-runtime/src ../agent-runtime/.venv/Scripts/python.exe \
 - 忠实度 1.000 说明系统引用由真实下发章节组装，且基线回答中的数字均可回溯到被引用章节；指标管线与证据落地校验有效。
 - 基线未达门槛属预期：启发式无法理解口语语义，正说明该数据集没有被词面规则“做穿”。
 
-## 4. 真实模型评测（未执行）
+## 4. 真实模型评测（2026-11-27 已执行，`deepseek-flash`）
 
-命令（配置模型网关后运行）：
+命令（仓库根目录，本地 `.env` 注入 `MODEL_GATEWAY_BASE_URL=https://api.deepseek.com`、`MODEL_GATEWAY_MODEL=deepseek-flash`、`DEEPSEEK_API_KEY`）：
 
 ```bash
 cd tests
@@ -70,17 +70,28 @@ PYTHONPATH=../agent-runtime/src ../agent-runtime/.venv/Scripts/python.exe \
   --json-report ../temp/p018-t07/wiki-retrieval-live.json
 ```
 
-本次执行结果：
+首轮排查与定向修正（2026-11-27）：
 
-```
-ERROR: live 模式的模型网关配置无效，请检查 MODEL_GATEWAY_BASE_URL 和 MODEL_GATEWAY_MODEL
-```
+1. 首轮 Live 实测 Recall@3 `1.000`、Precision@1 `0.957`、无答案识别率 `1.000`、回答率 `0.924`、忠实度 `0.965`（0 异常）。
+2. 定位到两类可复现问题并完成定向修正：
+   - **生产 Prompt 与严格契约修复**：`deepseek-flash` 偶发将 `evidenceSufficiency` 拼成 `evidenceSufficient`，且多页作答时偶发把超出 5 章节上限的延伸信息写入正文导致引用漏列；已更新 `cs-answer-v2.txt` 显式强调严格键名与“仅写列入 `usedSectionIds` 的 1～5 个直接相关章节”，同时 `wiki.py` 保持只认 `evidenceSufficiency` 并将缺字段/非法枚举归为 `INVALID_MODEL_OUTPUT` 转人工（不再误记 `knowledge_gap`）。
+   - **评测行首编号误报修复**：`harness.py` 的 `_faithful()` 排除行首 Markdown 有序列表编号（`1. ` / `2、`），业务正文内数字仍 100% 严格回溯引用原文，并在报告中记录每例 `faithful` 与 `missingNumbers`。
 
-本机未配置 `MODEL_GATEWAY_BASE_URL` / `MODEL_GATEWAY_MODEL` / `DEEPSEEK_API_KEY`（或 `MODEL_GATEWAY_API_KEY`），因此：
+最终重跑结果（`temp/p018-t07/wiki-retrieval-live.json`，退出码 `0`）：
 
-- `Recall@3`、`Precision@1`、无答案识别率与回答忠实度的**真实模型数值未产生**；
-- **不得**在 CURRENT、CHANGELOG、验收清单或 PR 中标记该门槛 PASS；
-- ADR-024 的“≥100 条评测证明两步导航达标、暂不引入向量层”仍处于**待验证**状态，需负责人在具备网关密钥的环境执行上述命令并保存报告。
+| 指标 | 结果 | 门槛 | 判定 |
+|---|---|---|---|
+| Recall@3 | **1.000**（92/92） | ≥ 0.900 | **达标** |
+| Precision@1 | **0.957**（88/92） | ≥ 0.850 | **达标** |
+| 无答案识别率 | **1.000**（15/15） | = 1.000 | **达标** |
+| 回答忠实度 | **1.000**（92/92） | = 1.000 | **达标** |
+| 回答率 | **1.000**（92/92） | — | — |
+| 执行异常 | **0** | 0 | **通过** |
+
+说明与签收记录：
+
+- 4 项量化指标在当前 107 题数据集上全部通过，证明受控两步式 LLM Wiki 目录导航在 `deepseek-flash` 上具备高召回、高首命中与零数字编造表现；
+- 负责人（李彬）已于 2026-11-27 确认认可本 107 题数据集口径并签收 ADR-024 Phase 1 检索门槛证据，同时确认完成 [page-acceptance-checklist.md](page-acceptance-checklist.md) 手工闭环与视觉验收。
 
 ## 5. 测试与回归
 

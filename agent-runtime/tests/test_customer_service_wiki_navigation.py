@@ -382,3 +382,25 @@ async def test_wiki_index_tool_failure_has_no_retry_and_no_model_navigation() ->
     assert gateway.chat_structured.await_count == 1
     assert executor.wiki_read_pages.await_count == 0
     executor.create_work_item.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_malformed_evidence_sufficiency_key_escalates_without_recording_gap() -> None:
+    gateway = _gateway(
+        classify_answer(),
+        nav_matched(),
+        {
+            "evidenceSufficient": "SUFFICIENT",
+            "content": "看似有效但字段名拼错",
+            "usedSectionIds": [SECTION_ID],
+        },
+    )
+    executor = _executor()
+
+    result = await _run(gateway, executor)
+
+    executor.reply_message.assert_not_awaited()
+    executor.create_work_item.assert_awaited_once()
+    assert executor.create_work_item.await_args.args[0].knowledgeGapReason is None
+    assert result["last_error_code"] == "INVALID_MODEL_OUTPUT"
+    assert result["knowledge_gap_reason"] == ""

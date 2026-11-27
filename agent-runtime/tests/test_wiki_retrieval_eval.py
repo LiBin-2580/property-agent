@@ -135,6 +135,33 @@ def test_offline_baseline_runs_all_cases_and_keeps_evidence_grounded(tmp_path: P
     assert report["metrics"]["noAnswerIdentification"] >= 0.80
 
 
+def test_faithfulness_ignores_markdown_list_markers_but_still_catches_fabricated_numbers() -> None:
+    cited = "业主须携带身份证；补办每张工本费20元；每户最多办理5张。"
+    faithful_list = harness.CaseResult(
+        id="list-ok",
+        answerable=True,
+        selected_pages=["p1"],
+        reply_sources=[{"sectionId": "s1", "snippet": "补办每张工本费20元"}],
+        answer_content=(
+            "办理说明如下：\n\n1. 材料：携带身份证。\n2. 工本费：补办20元。\n3. 限额：每户最多5张。"
+        ),
+        diagnostics={"deliveredSections": {"s1": cited}},
+    )
+    fabricated_in_list = harness.CaseResult(
+        id="list-bad",
+        answerable=True,
+        selected_pages=["p1"],
+        reply_sources=[{"sectionId": "s1", "snippet": "补办每张工本费20元"}],
+        answer_content="1. 材料：携带身份证。\n2. 工本费：补办99元。",
+        diagnostics={"deliveredSections": {"s1": cited}},
+    )
+
+    assert harness._faithful(faithful_list) is True
+    assert harness._missing_numbers(faithful_list) == []
+    assert harness._faithful(fabricated_in_list) is False
+    assert harness._missing_numbers(fabricated_in_list) == ["99"]
+
+
 def test_live_mode_without_gateway_config_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     def _raise() -> None:
         raise RuntimeError("缺少模型网关配置")

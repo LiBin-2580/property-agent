@@ -1,11 +1,11 @@
 ---
 title: 变更日志
 status: Active
-version: 1.22.15
+version: 1.22.16
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-11-25
+last_updated: 2026-11-27
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 已交付用户可见变化
@@ -21,6 +21,8 @@ related_documents:
 
 ## Unreleased
 ### Added
+
+- 管理端知识库与客服 Agent 完成 LLM Wiki 核心闭环（P018 Phase 1，V49～V51）：知识库升级为不可变内容修订版、确定性章节切分与双域受众隔离（`OWNER/STAFF/REPAIR/COLLECTION`），编辑已发布页只生成工作草稿、线上旧版继续服务，向业主开放或放宽员工角色需经理二次确认并写差量审计，客服/财务仅见服务端授权的已发布页；经理开启小区级外发安全开关后，可粘贴制度文本或上传 PDF/DOCX 触发 AI 分块编译提案，逐页核验引用、PII/动态事实告警后独立批准、微调或退回（绝不自动发布，冲突自动跳过保护人工草稿）；客服 Agent 切换为受控两步式 LLM Wiki 目录导航与 3 层防幻觉门禁（Java `reply-message` TOCTOU 复核 `409` 自动转人工、业主端裁剪内部 `versionId/sectionId`、无匹配/依据不足自动脱敏幂等记入知识缺口并 90 天归档），同时下线旧 `/internal/agent-tools/knowledge-search` 并将 V30 90 天清理单一归口至 `knowledge_source_document`。已完成全量自动化门禁（Java 1544/1544、Python 930/930、Web 438/438、`verify:security`）、Level C 双轴独立 Review（Blocking/Major/Minor=0）、`deepseek-flash` 107 题真实检索评测（Recall@3 `1.000`、Precision@1 `0.957`、无答案识别 `1.000`、回答忠实度 `1.000`）与负责人 2026-11-27 闭环/视觉验收。
 
 - 管理端「AI 助手 → 工作对话」新增五项只读能力：经理与财务可查账单明细、欠费阶段分布与收费标准（含已生效调价历史）；经理可查运营看板聚合指标与今日动态，并检索已发布制度条目的标题/摘要/分类。账单与欠费结果不含业主姓名、房号、单元、付款凭据或操作人；看板指标不可用时如实显示「暂不可用」且不补 0，不展示暂停 Agent 原因或错误原文；制度检索仅返回已发布摘要，不返回正文全文。收款、冲减、取消、调价、停用、导出、知识发布等写动作仍只能由人在对应页面执行。工具目录升至 v6，历史 v4/v5 会话仍可只读回看。
 

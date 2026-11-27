@@ -482,9 +482,16 @@ def _answer_update(
     sections: _SectionIndex,
     model_calls: int,
 ) -> tuple[dict[str, Any] | None, _WikiFailure | None]:
-    if answer.get("evidenceSufficiency") != "SUFFICIENT":
+    sufficiency = answer.get("evidenceSufficiency")
+    if sufficiency == "INSUFFICIENT":
         return None, _insufficient(
             "知识依据不足，转人工处理", tool_name="wiki-read-pages",
+        )
+    if sufficiency != "SUFFICIENT":
+        return None, _infrastructure(
+            "知识回答结构缺少有效 evidenceSufficiency 字段，转人工处理",
+            tool_name="wiki-read-pages",
+            error_code="INVALID_MODEL_OUTPUT",
         )
     used_section_ids = _valid_used_section_ids(answer.get("usedSectionIds"), sections)
     if used_section_ids is None:
