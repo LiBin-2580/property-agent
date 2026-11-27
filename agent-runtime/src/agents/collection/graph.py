@@ -12,6 +12,7 @@ from langgraph.graph import END, StateGraph
 from agents.collection.nodes import (
     create_human_work_item,
     finalize,
+    lookup_collection_wiki,
     model_identify,
     normalize_input,
     pause_dispute,
@@ -42,6 +43,9 @@ def build_collection_graph(
     async def _query_context(state: CollectionState) -> dict[str, object]:
         return await query_context(state, tool_executor)
 
+    async def _lookup_collection_wiki(state: CollectionState) -> dict[str, object]:
+        return await lookup_collection_wiki(state, model_gateway, tool_executor)
+
     async def _model_identify(state: CollectionState) -> dict[str, object]:
         return await model_identify(state, model_gateway)
 
@@ -61,6 +65,7 @@ def build_collection_graph(
         return await create_human_work_item(state, tool_executor)
 
     graph.add_node("query_context", _query_context)
+    graph.add_node("lookup_collection_wiki", _lookup_collection_wiki)
     graph.add_node("model_identify", _model_identify)
     graph.add_node("validate", validate)
     graph.add_node("record_promise", _record_promise)
@@ -73,11 +78,10 @@ def build_collection_graph(
     # 入口
     graph.set_entry_point("normalize_input")
 
-    # 固定边：normalize_input → query_context
+    # 固定边：normalize_input → query_context → lookup_collection_wiki → model_identify
     graph.add_edge("normalize_input", "query_context")
-
-    # 固定边：query_context → model_identify
-    graph.add_edge("query_context", "model_identify")
+    graph.add_edge("query_context", "lookup_collection_wiki")
+    graph.add_edge("lookup_collection_wiki", "model_identify")
 
     # 固定边：model_identify → validate
     graph.add_edge("model_identify", "validate")

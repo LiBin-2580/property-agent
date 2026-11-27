@@ -673,12 +673,16 @@ class FinanceChatIntegrationTest {
                         StaffToolCatalog.ARREARS,
                         StaffToolCatalog.CHARGE_STANDARD,
                         StaffToolCatalog.TASKS,
-                        StaffToolCatalog.APPROVAL),
+                        StaffToolCatalog.APPROVAL,
+                        StaffToolCatalog.KNOWLEDGE),
                 financeContext.availableTools());
         assertTrue(financeContext.canStartLoop());
         var serviceContext = chat.context(new TenantContext(TENANT, COMMUNITY, service.id()), "service");
         assertEquals(
-                List.of(StaffToolCatalog.WORK_ORDER, StaffToolCatalog.CONVERSATION),
+                List.of(
+                        StaffToolCatalog.KNOWLEDGE,
+                        StaffToolCatalog.WORK_ORDER,
+                        StaffToolCatalog.CONVERSATION),
                 serviceContext.availableTools());
         assertTrue(serviceContext.canStartLoop());
     }
@@ -700,6 +704,7 @@ class FinanceChatIntegrationTest {
                         StaffToolCatalog.CHARGE_STANDARD,
                         StaffToolCatalog.TASKS,
                         StaffToolCatalog.APPROVAL,
+                        StaffToolCatalog.KNOWLEDGE,
                         StaffToolCatalog.WORK_ORDER,
                         StaffToolCatalog.CONVERSATION),
                 context.availableTools());
@@ -1130,21 +1135,107 @@ class FinanceChatIntegrationTest {
         var knowledgeItems = (List<Map<String, Object>>) knowledge.get("items");
         assertFalse(knowledgeItems.isEmpty());
         assertEquals(
-                Set.of("articleId", "title", "snippet", "category"),
+                Set.of(
+                        "articleId", "title", "category", "pageType", "revisionNo",
+                        "audiences", "sectionHeading", "sectionAnchor", "snippet"),
                 knowledgeItems.get(0).keySet());
+        assertEquals(Boolean.TRUE, knowledge.get("internalWikiExcluded"));
         assertTrue(knowledgeItems.stream()
                 .anyMatch(item -> publishedArticle.toString().equals(String.valueOf(item.get("articleId")))));
         assertFalse(knowledgeItems.stream()
                 .anyMatch(item -> draftArticle.toString().equals(String.valueOf(item.get("articleId")))));
-        var denied =
-                assertThrows(
-                        BusinessException.class,
-                        () ->
-                                tools.read(
+
+        // P018 Phase 3：ROLE-003 可调用 kb.article.search，但默认关闭内部外发时仅见 OWNER 公开页且标 internalWikiExcluded=true
+        @SuppressWarnings("unchecked")
+        var financeKnowledge =
+                (Map<String, Object>)
+                        tools.read(
                                         StaffToolCatalog.KNOWLEDGE,
                                         "agent-runtime",
-                                        envelope(finance, billTurn, 4, Map.of("keyword", "装修"))));
-        assertEquals(403, denied.getStatus().value());
+                                        envelope(finance, billTurn, 4, Map.of("keyword", "装修")))
+                                .getBody()
+                                .data();
+        assertEquals(Boolean.TRUE, financeKnowledge.get("internalWikiExcluded"));
+        @SuppressWarnings("unchecked")
+        var financeItems = (List<Map<String, Object>>) financeKnowledge.get("items");
+        assertTrue(financeItems.stream()
+                .anyMatch(item -> publishedArticle.toString().equals(String.valueOf(item.get("articleId")))));
+        assertFalse(financeItems.stream()
+                .anyMatch(item -> draftArticle.toString().equals(String.valueOf(item.get("articleId")))));
+
+        // P018 Phase 3：开启内部外发后，验证 ROLE-002 按库内活角色隔离（仅见 OWNER + STAFF[ROLE-002]，绝不泄露 STAFF[ROLE-003]/MANAGER/REPAIR/COLLECTION）
+        var service = login("ROLE-002");
+        var serviceTurn = start(service, "制度里车位怎么规定");
+        UUID staffCs = seedWikiArticle("车位客服内部口径", "SOP", "STAFF", new String[] {"ROLE-002"}, "## 车位接待\n客服需核对业主车牌");
+        UUID staffFin = seedWikiArticle("车位财务对账规则", "SOP", "STAFF", new String[] {"ROLE-003"}, "## 车位对账\n财务月底对账");
+        UUID staffMgr = seedWikiArticle("车位经理内部政策", "POLICY", "STAFF", null, "## 车位审批\n经理审批特例");
+        UUID repairOnly = seedWikiArticle("车位道闸维修指南", "SOP", "REPAIR", null, "## 车位道闸\n断电后手动抬杆");
+        root.update(
+                "INSERT INTO knowledge_outbound_setting "
+                        + "(tenant_id, community_id, curation_outbound_enabled, internal_wiki_outbound_enabled, version) "
+                        + "VALUES (?, ?, FALSE, TRUE, 1) "
+                        + "ON CONFLICT (tenant_id, community_id) DO UPDATE SET internal_wiki_outbound_enabled = TRUE",
+                TENANT, COMMUNITY);
+        @SuppressWarnings("unchecked")
+        var serviceKb =
+                (Map<String, Object>)
+                        tools.read(
+                                        StaffToolCatalog.KNOWLEDGE,
+                                        "agent-runtime",
+                                        envelope(service, serviceTurn, 1, Map.of("keyword", "车位", "pageType", "SOP")))
+                                .getBody()
+                                .data();
+        assertEquals(Boolean.FALSE, serviceKb.get("internalWikiExcluded"));
+        @SuppressWarnings("unchecked")
+        var serviceItems = (List<Map<String, Object>>) serviceKb.get("items");
+        assertTrue(serviceItems.stream().anyMatch(i -> staffCs.toString().equals(String.valueOf(i.get("articleId")))),
+                "ROLE-002 应命中授权给 ROLE-002 的 STAFF SOP 页");
+        assertFalse(serviceItems.stream().anyMatch(i -> staffFin.toString().equals(String.valueOf(i.get("articleId")))),
+                "ROLE-002 不得命中仅授权 ROLE-003 的 STAFF 页");
+        assertFalse(serviceItems.stream().anyMatch(i -> staffMgr.toString().equals(String.valueOf(i.get("articleId")))),
+                "ROLE-002 不得命中仅经理可见的 STAFF 页");
+        assertFalse(serviceItems.stream().anyMatch(i -> repairOnly.toString().equals(String.valueOf(i.get("articleId")))),
+                "ROLE-002 不得命中 REPAIR 专属页");
+        var matchedCs = serviceItems.stream()
+                .filter(i -> staffCs.toString().equals(String.valueOf(i.get("articleId"))))
+                .findFirst().orElseThrow();
+        assertEquals(1, ((Number) matchedCs.get("revisionNo")).intValue());
+        assertEquals("车位接待", matchedCs.get("sectionHeading"));
+        assertEquals("sec-1", matchedCs.get("sectionAnchor"));
+    }
+
+    private UUID seedWikiArticle(
+            String title, String pageType, String audience, String[] allowedRoles, String contentMd) {
+        UUID articleId = UUID.randomUUID();
+        UUID versionId = UUID.randomUUID();
+        UUID sectionId = UUID.randomUUID();
+        String slug = "p3-" + articleId.toString().substring(0, 12);
+        root.update(
+                "INSERT INTO knowledge_article (id, tenant_id, community_id, slug, title, content, category, "
+                        + "page_type, status, version, created_at, updated_at) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, '制度', ?, 'DRAFT', 0, NOW(), NOW())",
+                articleId, TENANT, COMMUNITY, slug, title, contentMd, pageType);
+        root.update(
+                "INSERT INTO knowledge_article_version (id, tenant_id, community_id, article_id, version_no, "
+                        + "title, summary, aliases, category, content_md, headings_json, content_hash, status, source_kind) "
+                        + "VALUES (?, ?, ?, ?, 1, ?, '摘要', ARRAY[]::text[], '制度', ?, '[]'::jsonb, 'hash', 'PUBLISHED', 'MANUAL')",
+                versionId, TENANT, COMMUNITY, articleId, title, contentMd);
+        String heading = contentMd.startsWith("## ") ? contentMd.substring(3).split("\n", 2)[0] : title;
+        String body = contentMd.contains("\n") ? contentMd.split("\n", 2)[1] : contentMd;
+        root.update(
+                "INSERT INTO knowledge_section (id, tenant_id, community_id, version_id, ordinal, heading, "
+                        + "heading_path, anchor, content, char_count, content_hash) "
+                        + "VALUES (?, ?, ?, ?, 1, ?, ARRAY[?]::text[], 'sec-1', ?, ?, 'shash')",
+                sectionId, TENANT, COMMUNITY, versionId, heading, heading, body, body.length());
+        root.update(
+                "UPDATE knowledge_article SET status = 'PUBLISHED', published_version_id = ?, "
+                        + "published_at = NOW() WHERE id = ?",
+                versionId, articleId);
+        root.update(
+                "INSERT INTO knowledge_article_audience (tenant_id, community_id, article_id, audience, allowed_roles) "
+                        + "VALUES (?, ?, ?, ?, ?)",
+                TENANT, COMMUNITY, articleId, audience, allowedRoles);
+        return articleId;
     }
 
     @Test

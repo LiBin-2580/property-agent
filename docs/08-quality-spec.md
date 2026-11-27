@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.79
+version: 1.4.80
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -663,3 +663,8 @@ T03 用财务和客服实际登录：检查同一责任人多套房、未来到�
 - `TEST-KB-009`（P018 Phase 2 前端一致预览、Diff 与 Playwright 工作台 E2E）：Java 与 Web Vitest 共享 Golden Fixture 断言 `SectionSplitter` 100% 一致；纯 TS 段落级 LCS Diff 与零 `v-html` 防 XSS 单测全绿；Playwright 工作台 E2E 覆盖左侧树切换与筛选、实时章节预览、双向链接增删审批、修订版 Diff 与回滚、缺口转 FAQ、沙盒 Dry-Run 与 `ROLE-002/003` 权限隔离。
 - 2026-11-27：v1.4.78，P018 Phase 1 Ticket 07——登记 Wiki 检索评测集/harness 路径（30 页、107 题、`Recall@3`/`Precision@1`/无答案识别/忠实度）并明确 mock 基线不得作为模型质量证据；真实模型评测待具备模型网关配置的环境执行。
 - 2026-11-27：v1.4.79，P018 Phase 2 设计收敛传播——新增 `TEST-KB-006`～`TEST-KB-009`（树/回滚/链接、缺口复发与 `GAP_TO_FAQ`、沙盒零副作用、Java/TS Golden 与工作台 Playwright E2E 验收口径，均待实施后执行）。
+- `TEST-KB-010`（P018 Phase 3 员工助手 `kb.article.search` 升级与 `staff-query-tools-v7`）：真实 PostgreSQL 验证 `ROLE-001/002/003` 按库内活角色 `WikiScope` 检索已发布修订版与章节（命中 `title/summary/aliases/headings/section` 并返回 `pageType/revisionNo/sectionHeading/sectionAnchor`、不含正文全文与草稿/无权页）；`internal_wiki_outbound_enabled=false` 时自动降级仅查 `OWNER` 并返回 `internalWikiExcluded=true` 与规范提示；`V1`～`V6` 历史抽屉兼容与 `deployment_proof` 校验通过。
+- `TEST-KB-011`（P018 Phase 3 维修/追缴单步轻量 Wiki 接入、软降级与红线）：验证 `ToolWhitelist` 扩至 `WORK_ORDER`/`COLLECTION` 且服务端按 `agentType` 推导 `{REPAIR}`/`{COLLECTION}` 零跨受众泄漏；外发关闭返 `200 + skippedReason: INTERNAL_WIKI_OUTBOUND_DISABLED` 且无失败告警；服务端强制 2 页/4,000 字与 `FLAT` 超限 `BUDGET_EXCEEDED`；Python `RunQuota(calls=4/input=12000)` + 主决策预留安全垫 + 3.0s 硬墙钟软超时（超时/空目录/报错/超额静默降级并记 `wikiOutcome`）；维修修复 `description=""` 传参且 L3 清单与自动派单 8 条件不可被 Wiki 覆盖；追缴保留 D30 确定性模板、`record-payment-promise` 确定性回执、L2 审批与零减免承诺；不向 `knowledge_gap` 写维修/追缴未命中。
+- `TEST-KB-012`（P018 Phase 3 多受众检索调试沙盒与文案对齐）：验证仅 `ROLE-001` 可调用、`OWNER` 向后兼容、`STAFF`/`REPAIR`/`COLLECTION` 在外发关闭时返 `403 EXTERNAL_SEND_DISABLED`、开启后按生产真实检索链路演练（`STAFF` `simulateRole=ROLE-002/003` 活角色隔离、`REPAIR`/`COLLECTION` 无客服试答、物理零业务表写入与限流审计）；验证 `KnowledgeBasePage.vue` 内部外发开关说明文案更新与 `StaffFinanceChatPage` 对 `ROLE-002/003` 暴露「制度检索」。
+- `TEST-KB-013`（P018 Phase 3 多 Agent Eval 与全量门禁）：新增员工助手、维修与追缴固定 Eval 套件（CI 确定性 mock 全绿 + 1 次真实 `deepseek-flash` 端到端冒烟记录）；全量 `npm run verify`、`npm run verify:security`、Level C 双轴独立代码 Review PASS 与负责人端到端验收 PASS。
+- 2026-11-27：v1.4.80，P018 Phase 3 设计收敛传播——新增 `TEST-KB-010`～`TEST-KB-013`（员工助手 `v7`、维修/追缴 3.0s 软降级与 L3/L2 红线、多受众沙盒与多 Agent Eval 验收口径，均待实施授权后执行）。

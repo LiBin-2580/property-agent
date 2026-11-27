@@ -1439,6 +1439,8 @@ export type KnowledgeGapResolveRequest = {
 
 export type KnowledgeRetrievalSandboxRequest = {
     question: string;
+    audience?: 'OWNER' | 'STAFF' | 'REPAIR' | 'COLLECTION' | null;
+    simulateRole?: 'ROLE-001' | 'ROLE-002' | 'ROLE-003' | null;
 };
 
 export type KnowledgeRetrievalSandboxCandidatePage = {
@@ -1475,34 +1477,49 @@ export type KnowledgeRetrievalSandboxTimings = {
     totalMs: number;
 };
 
+export type KnowledgeRetrievalSandboxSectionPreview = {
+    pageId: string;
+    title: string;
+    category?: string | null;
+    pageType?: KnowledgePageType | null;
+    revisionNo?: number | null;
+    sectionId?: string | null;
+    anchor?: string | null;
+    heading?: string | null;
+    snippet: string;
+};
+
 export type KnowledgeRetrievalSandboxResponse = {
-    audience: 'OWNER';
-    outcome: 'ANSWERED' | 'NO_MATCH' | 'INSUFFICIENT' | 'DEGRADED';
-    catalogMode: 'FLAT' | 'CATEGORIES_REQUIRED';
+    audience: 'OWNER' | 'STAFF' | 'REPAIR' | 'COLLECTION';
+    simulateRole?: 'ROLE-001' | 'ROLE-002' | 'ROLE-003' | null;
+    outcome: 'ANSWERED' | 'MATCHED' | 'NO_MATCH' | 'INSUFFICIENT' | 'DEGRADED';
+    catalogMode: 'FLAT' | 'CATEGORIES_REQUIRED' | 'BUDGET_EXCEEDED' | 'SKIPPED' | 'STAFF_SEARCH';
     totalPublishedPages: number;
     selectedCategories: Array<string>;
     candidatePages: Array<KnowledgeRetrievalSandboxCandidatePage>;
     navigationReason: string;
     linkedHints: Array<KnowledgeRetrievalSandboxLinkedHint>;
+    matchedSections: Array<KnowledgeRetrievalSandboxSectionPreview>;
     truncated: boolean;
     evidenceSufficiency?: 'SUFFICIENT' | 'INSUFFICIENT' | null;
-    answerPreview: string;
+    answerPreview?: string | null;
     sources: Array<KnowledgeRetrievalSandboxSource>;
-    evidenceGatePassed: boolean;
+    evidenceGatePassed?: boolean | null;
     failureCode?: string | null;
     failureMessage?: string | null;
     timingsMs: KnowledgeRetrievalSandboxTimings;
 };
 
 export type KnowledgeSandboxNavigateRequest = {
-    stage: 'SELECT_CATEGORIES' | 'SELECT_PAGES';
+    stage: 'SELECT_CATEGORIES' | 'SELECT_PAGES' | 'SELECT_INTERNAL_PAGES';
     question: string;
+    audience?: 'OWNER' | 'REPAIR' | 'COLLECTION' | null;
     categories?: Array<WikiIndexCategoryItem>;
     catalog?: Array<WikiIndexPageItem>;
 };
 
 export type KnowledgeSandboxNavigateResponse = {
-    stage: 'SELECT_CATEGORIES' | 'SELECT_PAGES';
+    stage: 'SELECT_CATEGORIES' | 'SELECT_PAGES' | 'SELECT_INTERNAL_PAGES';
     matchStatus: 'MATCHED' | 'NO_MATCH';
     selectedCategories: Array<string>;
     selectedPageIds: Array<string>;
@@ -1551,8 +1568,9 @@ export type WikiIndexCategoryItem = {
 };
 
 export type WikiIndexResponse = {
-    mode: 'FLAT' | 'CATEGORIES_REQUIRED' | 'CATEGORY_PAGES';
+    mode: 'FLAT' | 'CATEGORIES_REQUIRED' | 'CATEGORY_PAGES' | 'BUDGET_EXCEEDED' | 'SKIPPED';
     totalPages: number;
+    skippedReason?: string | null;
     pages?: Array<WikiIndexPageItem>;
     categories?: Array<WikiIndexCategoryItem>;
 };
@@ -1590,6 +1608,7 @@ export type WikiReadPageItem = {
 export type WikiReadPagesResponse = {
     pages: Array<WikiReadPageItem>;
     truncated: boolean;
+    skippedReason?: string | null;
 };
 
 export type KnowledgeCurateChunkRequest = {
@@ -6040,7 +6059,7 @@ export type ReadStaffLoopKnowledgeSearchError = ReadStaffLoopKnowledgeSearchErro
 
 export type ReadStaffLoopKnowledgeSearchResponses = {
     /**
-     * 制度检索结果（keyword/total/≤10 条标题与摘要）
+     * 制度修订版与章节检索结果（keyword/total/internalWikiExcluded/≤10 条修订版与章节摘要）
      */
     200: StaffLoopToolReply;
 };

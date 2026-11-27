@@ -3,9 +3,13 @@ package com.propertyagent.server.knowledge.application;
 import com.propertyagent.server.knowledge.api.WikiScope;
 import com.propertyagent.server.knowledge.domain.KnowledgeArticle;
 import com.propertyagent.server.knowledge.repository.KnowledgeArticleRepository;
+import com.propertyagent.server.knowledge.repository.KnowledgeWikiRepository;
+import com.propertyagent.server.knowledge.repository.KnowledgeWikiRepository.WikiSearchPageRow;
+import com.propertyagent.server.knowledge.repository.KnowledgeWikiRepository.WikiSectionRow;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -14,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -135,6 +140,57 @@ class KnowledgeSearchServiceImplTest {
 
         service.searchPublished(SCOPE, "物业费", 50);
         verify(repository).searchPublished(SCOPE, "物业费", 10);
+    }
+
+    @Test
+    void searchPublishedWikiUsesDirectSqlPreFilterAndCapsMidSectionSnippetTo200Chars() {
+        KnowledgeWikiRepository wikiRepo = mock(KnowledgeWikiRepository.class);
+        KnowledgeSearchServiceImpl wikiService = new KnowledgeSearchServiceImpl(repository, wikiRepo, null);
+        UUID pageId = UUID.randomUUID();
+        UUID versionId = UUID.randomUUID();
+        UUID sectionId = UUID.randomUUID();
+
+        String longBody = "前导说明".repeat(25) + "装修押金退还需物业验收满30个工作日原路退回" + "后续补充说明".repeat(45);
+        WikiSearchPageRow page = new WikiSearchPageRow(
+                pageId, versionId, 3, "装修管理规定", "POLICY", "装修",
+                "简短摘要", List.of("押金"), "[\"退还条件\"]");
+        WikiSectionRow section = new WikiSectionRow(
+                pageId, versionId, "装修管理规定", "装修", sectionId, "sec-2",
+                "超长章节标题".repeat(16), List.of("装修管理规定", "退还条件"), longBody);
+
+        when(wikiRepo.searchDirectPublishedPages(SCOPE, "装修押金", "POLICY", 50))
+                .thenReturn(List.of(page));
+        when(wikiRepo.listPublishedSectionsPreview(SCOPE, List.of(pageId), 4000))
+                .thenReturn(List.of(section));
+        when(wikiRepo.findVisibleAudiences(SCOPE, List.of(pageId)))
+                .thenReturn(Map.of(pageId, List.of("OWNER", "STAFF")));
+
+        var hits = wikiService.searchPublishedWiki(SCOPE, "装修押金", "POLICY", 5);
+
+        assertEquals(1, hits.size());
+        String snippet = hits.get(0).snippet();
+        assertTrue(snippet.startsWith("..."), "中段命中应保留前省略号");
+        assertTrue(snippet.endsWith("..."), "中段命中应保留后省略号");
+        assertTrue(snippet.contains("装修押金"), "摘要应包含命中关键词");
+        assertTrue(snippet.length() <= 200, "含省略号总长必须 <= 200，实际=" + snippet.length());
+        verify(wikiRepo, never()).listPublishedSearchPages(SCOPE, "POLICY", 100);
+    }
+
+    @Test
+    void searchPublishedWikiDoesNotFalseMatchJsonPunctuationInHeadings() {
+        KnowledgeWikiRepository wikiRepo = mock(KnowledgeWikiRepository.class);
+        KnowledgeSearchServiceImpl wikiService = new KnowledgeSearchServiceImpl(repository, wikiRepo, null);
+        UUID pageId = UUID.randomUUID();
+        UUID versionId = UUID.randomUUID();
+        WikiSearchPageRow page = new WikiSearchPageRow(
+                pageId, versionId, 1, "停车规范", "POLICY", "停车",
+                "车位管理说明", List.of(), "[\"收费标准\",\"入场流程\"]");
+
+        when(wikiRepo.searchDirectPublishedPages(SCOPE, "[\"", null, 50)).thenReturn(List.of(page));
+        when(wikiRepo.listPublishedSectionsPreview(SCOPE, List.of(pageId), 4000)).thenReturn(List.of());
+        when(wikiRepo.listPublishedSearchPages(SCOPE, null, 100)).thenReturn(List.of());
+
+        assertTrue(wikiService.searchPublishedWiki(SCOPE, "[\"", null, 5).isEmpty());
     }
 
     private KnowledgeArticle article(String title, String content) {

@@ -68,8 +68,8 @@ class KnowledgeRetrievalSandboxIntegrationTest {
         registry.add("service-auth.active-secret", () -> "test-service-auth-secret");
         registry.add("app.seed.tenant-id", () -> TENANT);
         registry.add("app.seed.community-id", () -> COMMUNITY);
-        registry.add("app.knowledge.sandbox.per-minute-limit", () -> "3");
-        registry.add("app.knowledge.sandbox.per-day-limit", () -> "10");
+        registry.add("app.knowledge.sandbox.per-minute-limit", () -> "6");
+        registry.add("app.knowledge.sandbox.per-day-limit", () -> "20");
     }
 
     @Autowired private MockMvc mvc;
@@ -196,6 +196,80 @@ class KnowledgeRetrievalSandboxIntegrationTest {
 
     @Test
     @Order(2)
+    void sandboxMultiAudienceEnforcesOutboundGateAndRunsProductionFaithfulPreview() throws Exception {
+        createAndPublish("业主停车公开规定", "## 停车费\n地下车位 300 元/月",
+                List.of(Map.of("audience", "OWNER")), true);
+        createAndPublish("客服内部服务话术", "## 停车异议处理\n安抚业主后核对车位合同",
+                List.of(Map.of("audience", "STAFF", "allowedRoles", List.of("ROLE-002"))), false);
+        createAndPublish("经理专属内部财务", "## 停车收入对账\n仅经理内部查看",
+                List.of(Map.of("audience", "STAFF")), false);
+        String repairId = createAndPublish("电梯检修 SOP", "## 故障分级\n电梯异响先停梯检查",
+                List.of(Map.of("audience", "REPAIR")), false);
+
+        // 1. simulateRole 仅对 STAFF 合法
+        JsonNode badRole = readJson(mvc.perform(post(SANDBOX_PATH).with(xsrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"停车\",\"audience\":\"OWNER\",\"simulateRole\":\"ROLE-002\"}"))
+                .andExpect(status().isBadRequest()).andReturn());
+        assertEquals("VALIDATION_FAILED", badRole.get("code").asText());
+
+        // 2. 非 OWNER 视角在 internal_wiki_outbound_enabled=false 时返回 403 且不消耗限流/审计
+        seed.update("UPDATE knowledge_outbound_setting SET internal_wiki_outbound_enabled = FALSE");
+        int auditsBefore = countSandboxAudits();
+        for (String aud : List.of("STAFF", "REPAIR", "COLLECTION")) {
+            JsonNode forbidden = readJson(mvc.perform(post(SANDBOX_PATH).with(xsrf(admin))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"question\":\"停车\",\"audience\":\"" + aud + "\"}"))
+                    .andExpect(status().isForbidden()).andReturn());
+            assertEquals("EXTERNAL_SEND_DISABLED", forbidden.get("code").asText());
+        }
+        assertEquals(auditsBefore, countSandboxAudits(), "外发关闭拦截不得消耗沙盒限流配额");
+
+        // 3. 开启内部外发：STAFF 视角按 simulateRole=ROLE-002 精确隔离（0 LLM 调用）
+        seed.update("INSERT INTO knowledge_outbound_setting "
+                        + "(tenant_id, community_id, curation_outbound_enabled, internal_wiki_outbound_enabled, version) "
+                        + "VALUES (?, ?, FALSE, TRUE, 1) "
+                        + "ON CONFLICT (tenant_id, community_id) DO UPDATE SET internal_wiki_outbound_enabled = TRUE",
+                UUID.fromString(TENANT), UUID.fromString(COMMUNITY));
+        JsonNode staffRes = readJson(mvc.perform(post(SANDBOX_PATH).with(xsrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"停车\",\"audience\":\"STAFF\",\"simulateRole\":\"ROLE-002\"}"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("STAFF", staffRes.get("audience").asText());
+        assertEquals("ROLE-002", staffRes.get("simulateRole").asText());
+        assertEquals("MATCHED", staffRes.get("outcome").asText());
+        assertEquals("STAFF_SEARCH", staffRes.get("catalogMode").asText());
+        assertTrue(staffRes.get("answerPreview").isNull());
+        assertTrue(staffRes.get("evidenceGatePassed").isNull());
+        List<String> titles = new java.util.ArrayList<>();
+        staffRes.get("matchedSections").forEach(s -> titles.add(s.get("title").asText()));
+        assertTrue(titles.contains("业主停车公开规定"));
+        assertTrue(titles.contains("客服内部服务话术"));
+        assertFalse(titles.contains("经理专属内部财务"), "ROLE-002 沙盒模拟不得看到经理专属 STAFF 页");
+        assertFalse(titles.contains("电梯检修 SOP"), "ROLE-002 沙盒模拟不得看到 REPAIR 页");
+
+        // 4. REPAIR 视角走 SELECT_INTERNAL_PAGES 单步选页 + 章节预览，不套用客服试答
+        when(sandboxRuntime.navigate(any(), anyInt())).thenReturn(
+                new KnowledgeSandboxRuntimeClient.NavigateResult(
+                        "SELECT_INTERNAL_PAGES", "MATCHED", List.of(),
+                        List.of(UUID.fromString(repairId)),
+                        "命中电梯检修 SOP", "deepseek-flash", "internal-wiki-nav-v1"));
+        JsonNode repairRes = readJson(mvc.perform(post(SANDBOX_PATH).with(xsrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"3号楼电梯异响\",\"audience\":\"REPAIR\"}"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("REPAIR", repairRes.get("audience").asText());
+        assertEquals("MATCHED", repairRes.get("outcome").asText());
+        assertEquals("FLAT", repairRes.get("catalogMode").asText());
+        assertTrue(repairRes.get("answerPreview").isNull());
+        assertTrue(repairRes.get("evidenceGatePassed").isNull());
+        assertEquals(1, repairRes.get("matchedSections").size());
+        assertEquals("电梯检修 SOP", repairRes.get("matchedSections").get(0).get("title").asText());
+        assertEquals(0, count("knowledge_gap"), "内部受众沙盒绝不得写入 knowledge_gap");
+    }
+
+    @Test
+    @Order(3)
     void sandboxEnforcesPerMinuteRateLimitAndHandlesNoMatchWithoutWritingGap() throws Exception {
         createAndPublish("停车收费说明", "## 收费\n300 元/月",
                 List.of(Map.of("audience", "OWNER")), true);
@@ -204,9 +278,9 @@ class KnowledgeRetrievalSandboxIntegrationTest {
                         "SELECT_PAGES", "NO_MATCH", List.of(), List.of(),
                         "目录中无宠物相关说明", "deepseek-flash", "cs-wiki-nav-v1"));
 
-        // 剩余配额用尽后触发 429（append-only 审计表可能已含前序用例的 1 条记录）
+        // 剩余配额用尽后触发 429（append-only 审计表可能已含前序用例记录）
         int alreadyUsed = countSandboxAudits();
-        int remaining = Math.max(0, 3 - alreadyUsed);
+        int remaining = Math.max(0, 6 - alreadyUsed);
         for (int i = 0; i < remaining; i++) {
             JsonNode res = readJson(mvc.perform(post(SANDBOX_PATH).with(xsrf(admin))
                             .contentType(MediaType.APPLICATION_JSON)

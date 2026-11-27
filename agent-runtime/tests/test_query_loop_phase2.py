@@ -75,6 +75,7 @@ async def test_native_turn_uses_catalog_alias_and_grounded_text():
             "fin_charge_standard_query",
             "fin_collection_tasks",
             "ops_approval_query",
+            "kb_article_search",
         }
 
 

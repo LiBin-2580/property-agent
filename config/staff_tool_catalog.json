@@ -1,5 +1,5 @@
 {
-  "version": "staff-query-tools-v6",
+  "version": "staff-query-tools-v7",
   "maxToolSteps": 6,
   "tools": [
     {
@@ -309,9 +309,11 @@
     },
     {
       "toolId": "kb.article.search",
-      "description": "只读检索已发布制度/知识条目，最多 10 条，默认 5 条。返回条目 ID、标题、摘要和分类；不含正文全文、草稿或停用条目、发布人、版本或导入信息。只在问“制度/规定/办法/流程怎么规定”时使用；回答须说明“基于已发布制度条目”，只能引用本次返回的标题与摘要，不得扩写未返回内容。total 是本次返回条数，不是全量命中数。知识发布/停用必须由人在知识库页面完成。",
+      "description": "只读检索已发布制度/知识修订版与章节摘要，最多 10 条，默认 5 条，可按 pageType 筛选。按当前角色可见受众裁剪；返回条目 ID、标题、分类、页面类型、修订版号、可见受众、命中章节标题/锚点与章节摘要，不含正文全文、草稿或停用条目、发布人或导入信息。只在问“制度/规定/办法/流程怎么规定”时使用；回答须说明“基于已发布知识修订版（非实时业务数据）”，只能引用本次返回的标题、章节与摘要，不得扩写未返回内容；若返回 internalWikiExcluded=true，必须提示“当前小区未开启内部知识外发，本次仅检索对外公开知识”。total 是本次返回条数，不是全量命中数。知识发布/停用必须由人在知识库页面完成。",
       "roles": [
-        "ROLE-001"
+        "ROLE-001",
+        "ROLE-002",
+        "ROLE-003"
       ],
       "parameters": {
         "type": "object",
@@ -326,6 +328,16 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 10
+          },
+          "pageType": {
+            "type": "string",
+            "enum": [
+              "FAQ",
+              "POLICY",
+              "SOP",
+              "TROUBLESHOOTING",
+              "GLOSSARY"
+            ]
           }
         },
         "required": [

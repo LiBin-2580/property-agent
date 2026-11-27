@@ -1,7 +1,7 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.99
+  version: 1.1.100
   owner: 李彬
   reviewers:
     - 曾旭辉
@@ -61,7 +61,7 @@ x-p017-t041-phase1-design:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.99
+  version: 1.1.100
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -1277,7 +1277,7 @@ paths:
       operationId: readStaffLoopKnowledgeSearch
       tags: [agent-runtime]
       x-internal: true
-      summary: 只读检索已发布制度条目（仅 ROLE-001，仅标题/摘要/分类）
+      summary: 只读检索已发布制度修订版与章节摘要（P018 Phase 3 v7：ROLE-001/002/003，遵守内部外发开关）
       security:
       - serviceAuth: []
       requestBody:
@@ -1287,7 +1287,7 @@ paths:
             schema: {$ref: '#/components/schemas/StaffLoopToolRequest'}
       responses:
         '200':
-          description: 制度检索结果（keyword/total/≤10 条标题与摘要）
+          description: 制度修订版与章节检索结果（keyword/total/internalWikiExcluded/≤10 条修订版与章节摘要）
           content:
             application/json:
               schema: {$ref: '#/components/schemas/StaffLoopToolReply'}
@@ -3608,9 +3608,11 @@ paths:
     post:
       operationId: runKnowledgeRetrievalSandbox
       tags: [knowledge]
-      summary: ROLE-001 检索调试沙盒（P018 Phase 2，无状态两步 Dry-Run）
+      summary: ROLE-001 多受众检索调试沙盒（P018 Phase 2/3，无状态生产同构 Dry-Run）
       description: >-
-        仅 ROLE-001；Phase 2 固定 OWNER（客服视角），复用生产目录/章节装配、两步导航 Prompt 与只读证据复核；
+        仅 ROLE-001；支持 OWNER（默认，完整两步试答与证据复核）、STAFF（含 simulateRole，活角色章节检索预览）、
+        REPAIR/COLLECTION（单步 3 秒轻量选页与 ≤4,000 字章节预览，不套用客服试答）。
+        非 OWNER 视角须先校验 internal_wiki_outbound_enabled（关闭返回 403 EXTERNAL_SEND_DISABLED）；
         物理零业务副作用（不建会话/消息/工单/缺口），受小区每分钟 5 次与每日 50 次限流（429 SANDBOX_RATE_LIMIT_EXCEEDED），写脱敏审计。
       x-roles: [ROLE-001]
       requestBody:
@@ -7146,8 +7148,8 @@ paths:
       operationId: agentReadWikiIndex
       tags: [agent-tools]
       x-internal: true
-      summary: 读取受众隔离的 Wiki 目录（P018）
-      description: L1 只读（ToolWhitelist Phase 1 仅限 CUSTOMER_SERVICE）；服务端按 AgentRun 推导 WikiScope，绝不接受请求体传入受众/租户；超 150 页或 6000 token 自动返回 CATEGORIES_REQUIRED。
+      summary: 读取受众隔离的 Wiki 目录（P018 Phase 1/3）
+      description: L1 只读（ToolWhitelist 允许 CUSTOMER_SERVICE/WORK_ORDER/COLLECTION）；服务端按 AgentRun 推导 WikiScope，绝不接受请求体传入受众/租户；客服超预算返 CATEGORIES_REQUIRED，维修/追缴仅 FLAT 且超预算返 BUDGET_EXCEEDED，内部外发关闭返 200 SKIPPED（INTERNAL_WIKI_OUTBOUND_DISABLED）。
       security:
         - serviceAuth: []
       parameters:
@@ -7171,8 +7173,8 @@ paths:
       operationId: agentReadWikiPages
       tags: [agent-tools]
       x-internal: true
-      summary: 按页读取已发布 Wiki 章节与 1 跳强关联摘要（P018）
-      description: L1 只读（ToolWhitelist Phase 1 仅限 CUSTOMER_SERVICE）；读取 1～3 张 PUBLISHED 且符合 WikiScope 的知识页章节（总正文硬上限 12,000 字）及最多 1 跳 ACTIVE SUPERSEDES/PREREQUISITE 摘要提示。
+      summary: 按页读取已发布 Wiki 章节与 1 跳强关联摘要（P018 Phase 1/3）
+      description: L1 只读（ToolWhitelist 允许 CUSTOMER_SERVICE/WORK_ORDER/COLLECTION）；客服读取 1～3 页（总正文硬上限 12,000 字），维修/追缴服务端强制 1～2 页（总正文硬上限 4,000 字）且内部外发关闭返 200 空列表与 skippedReason=INTERNAL_WIKI_OUTBOUND_DISABLED；均附带最多 1 跳 ACTIVE SUPERSEDES/PREREQUISITE 摘要提示。
       security:
         - serviceAuth: []
       parameters:
@@ -10121,6 +10123,8 @@ components:
       required: [question]
       properties:
         question: { type: string, minLength: 1, maxLength: 500 }
+        audience: { type: [string, "null"], enum: [OWNER, STAFF, REPAIR, COLLECTION, null] }
+        simulateRole: { type: [string, "null"], enum: [ROLE-001, ROLE-002, ROLE-003, null] }
     KnowledgeRetrievalSandboxCandidatePage:
       type: object
       required: [pageId, title]
@@ -10164,13 +10168,30 @@ components:
         readPagesMs: { type: integer, format: int64 }
         composeMs: { type: integer, format: int64 }
         totalMs: { type: integer, format: int64 }
+    KnowledgeRetrievalSandboxSectionPreview:
+      type: object
+      required: [pageId, title, snippet]
+      properties:
+        pageId: { type: string, format: uuid }
+        title: { type: string }
+        category: { type: [string, "null"] }
+        pageType:
+          oneOf:
+            - { $ref: '#/components/schemas/KnowledgePageType' }
+            - { type: "null" }
+        revisionNo: { type: [integer, "null"], format: int32 }
+        sectionId: { type: [string, "null"], format: uuid }
+        anchor: { type: [string, "null"] }
+        heading: { type: [string, "null"] }
+        snippet: { type: string }
     KnowledgeRetrievalSandboxResponse:
       type: object
-      required: [audience, outcome, catalogMode, totalPublishedPages, selectedCategories, candidatePages, navigationReason, linkedHints, truncated, answerPreview, sources, evidenceGatePassed, timingsMs]
+      required: [audience, outcome, catalogMode, totalPublishedPages, selectedCategories, candidatePages, navigationReason, linkedHints, matchedSections, truncated, sources, timingsMs]
       properties:
-        audience: { type: string, enum: [OWNER] }
-        outcome: { type: string, enum: [ANSWERED, NO_MATCH, INSUFFICIENT, DEGRADED] }
-        catalogMode: { type: string, enum: [FLAT, CATEGORIES_REQUIRED] }
+        audience: { type: string, enum: [OWNER, STAFF, REPAIR, COLLECTION] }
+        simulateRole: { type: [string, "null"], enum: [ROLE-001, ROLE-002, ROLE-003, null] }
+        outcome: { type: string, enum: [ANSWERED, MATCHED, NO_MATCH, INSUFFICIENT, DEGRADED] }
+        catalogMode: { type: string, enum: [FLAT, CATEGORIES_REQUIRED, BUDGET_EXCEEDED, SKIPPED, STAFF_SEARCH] }
         totalPublishedPages: { type: integer, format: int32 }
         selectedCategories:
           type: array
@@ -10182,13 +10203,16 @@ components:
         linkedHints:
           type: array
           items: { $ref: '#/components/schemas/KnowledgeRetrievalSandboxLinkedHint' }
+        matchedSections:
+          type: array
+          items: { $ref: '#/components/schemas/KnowledgeRetrievalSandboxSectionPreview' }
         truncated: { type: boolean }
         evidenceSufficiency: { type: [string, "null"], enum: [SUFFICIENT, INSUFFICIENT, null] }
-        answerPreview: { type: string }
+        answerPreview: { type: [string, "null"] }
         sources:
           type: array
           items: { $ref: '#/components/schemas/KnowledgeRetrievalSandboxSource' }
-        evidenceGatePassed: { type: boolean }
+        evidenceGatePassed: { type: [boolean, "null"] }
         failureCode: { type: [string, "null"] }
         failureMessage: { type: [string, "null"] }
         timingsMs: { $ref: '#/components/schemas/KnowledgeRetrievalSandboxTimings' }
@@ -10197,8 +10221,9 @@ components:
       additionalProperties: false
       required: [stage, question]
       properties:
-        stage: { type: string, enum: [SELECT_CATEGORIES, SELECT_PAGES] }
+        stage: { type: string, enum: [SELECT_CATEGORIES, SELECT_PAGES, SELECT_INTERNAL_PAGES] }
         question: { type: string, minLength: 1, maxLength: 500 }
+        audience: { type: [string, "null"], enum: [OWNER, REPAIR, COLLECTION, null] }
         categories:
           type: array
           items: { $ref: '#/components/schemas/WikiIndexCategoryItem' }
@@ -10209,7 +10234,7 @@ components:
       type: object
       required: [stage, matchStatus, selectedCategories, selectedPageIds, reason, modelId, promptVersion]
       properties:
-        stage: { type: string, enum: [SELECT_CATEGORIES, SELECT_PAGES] }
+        stage: { type: string, enum: [SELECT_CATEGORIES, SELECT_PAGES, SELECT_INTERNAL_PAGES] }
         matchStatus: { type: string, enum: [MATCHED, NO_MATCH] }
         selectedCategories:
           type: array
@@ -10283,8 +10308,9 @@ components:
       type: object
       required: [mode, totalPages]
       properties:
-        mode: { type: string, enum: [FLAT, CATEGORIES_REQUIRED, CATEGORY_PAGES] }
+        mode: { type: string, enum: [FLAT, CATEGORIES_REQUIRED, CATEGORY_PAGES, BUDGET_EXCEEDED, SKIPPED] }
         totalPages: { type: integer, format: int32 }
+        skippedReason: { type: [string, "null"] }
         pages:
           type: array
           items: { $ref: '#/components/schemas/WikiIndexPageItem' }
@@ -10344,6 +10370,7 @@ components:
           type: array
           items: { $ref: '#/components/schemas/WikiReadPageItem' }
         truncated: { type: boolean }
+        skippedReason: { type: [string, "null"] }
     KnowledgeCurateChunkRequest:
       type: object
       additionalProperties: false

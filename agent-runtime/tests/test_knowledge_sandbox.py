@@ -224,3 +224,60 @@ def test_sandbox_rejects_non_java_caller_and_unsigned_request() -> None:
     assert client.post(NAV_PATH, json=body).status_code == 401
     assert _post_signed(client, NAV_PATH, body, service_id="other-svc").status_code == 401
     assert _post_signed(client, NAV_PATH, body, service_id="agent-runtime").status_code == 403
+
+
+def test_sandbox_navigate_select_internal_pages_caps_at_two_and_uses_curation_domain() -> None:
+    p1 = "00000000-0000-4000-8000-000000000101"
+    p2 = "00000000-0000-4000-8000-000000000102"
+    p3 = "00000000-0000-4000-8000-000000000103"
+    nav_body = {
+        "stage": "SELECT_INTERNAL_PAGES",
+        "audience": "REPAIR",
+        "question": "3号楼电梯异响排查",
+        "catalog": [
+            {
+                "pageId": p1,
+                "title": "电梯排查 SOP",
+                "pageType": "SOP",
+                "category": "电梯",
+                "summary": "电梯异响处理",
+            },
+            {
+                "pageId": p2,
+                "title": "派单规范",
+                "pageType": "SOP",
+                "category": "维修",
+                "summary": "派单说明",
+            },
+            {
+                "pageId": p3,
+                "title": "门禁维修",
+                "pageType": "SOP",
+                "category": "门禁",
+                "summary": "门禁说明",
+            },
+        ],
+    }
+    client, gateway = _app_with(
+        {
+            "matchStatus": "MATCHED",
+            "selectedPageIds": [p1, p2, p3, "00000000-0000-4000-8000-999999999999"],
+            "reason": "命中电梯与派单 SOP",
+        }
+    )
+    res = _post_signed(client, NAV_PATH, nav_body)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["stage"] == "SELECT_INTERNAL_PAGES"
+    assert data["matchStatus"] == "MATCHED"
+    assert data["selectedPageIds"] == [p1, p2]
+    assert data["promptVersion"] == "internal-wiki-nav-v1"
+    assert gateway._business_policy[0]._tokens == 10.0
+    assert gateway._curation_bucket._tokens < 10.0
+
+    # SELECT_INTERNAL_PAGES 必须指定 REPAIR 或 COLLECTION，拒绝 OWNER 或缺失 audience
+    bad_owner = _post_signed(client, NAV_PATH, {**nav_body, "audience": "OWNER"})
+    assert bad_owner.status_code == 422
+    no_audience = {k: v for k, v in nav_body.items() if k != "audience"}
+    bad_none = _post_signed(client, NAV_PATH, no_audience)
+    assert bad_none.status_code == 422

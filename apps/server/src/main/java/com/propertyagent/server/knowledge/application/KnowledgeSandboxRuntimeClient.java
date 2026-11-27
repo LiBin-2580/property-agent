@@ -180,7 +180,12 @@ public class KnowledgeSandboxRuntimeClient {
                                      UUID supersededByPageId) { }
 
     public record NavigateRequest(String stage, String question, List<CategoryPayload> categories,
-                                  List<CatalogPagePayload> catalog) { }
+                                  List<CatalogPagePayload> catalog, String audience) {
+        public NavigateRequest(String stage, String question, List<CategoryPayload> categories,
+                               List<CatalogPagePayload> catalog) {
+            this(stage, question, categories, catalog, null);
+        }
+    }
 
     public record NavigateResult(String stage, String matchStatus, List<String> selectedCategories,
                                  List<UUID> selectedPageIds, String reason,

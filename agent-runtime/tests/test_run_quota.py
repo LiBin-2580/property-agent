@@ -73,8 +73,13 @@ def test_customer_service_quota_is_four_calls_and_16000_input_tokens() -> None:
     assert quota.model_call_limit == 4
     assert quota.input_token_limit == 16000
     assert quota is not CUSTOMER_SERVICE_QUOTA
-    assert run_quota_for("WORK_ORDER").model_call_limit == 3
-    assert run_quota_for("WORK_ORDER").input_token_limit == 8000
+    # P018 Phase 3 Q10：维修/追缴配额升至 calls=4 / input=12000，其余维持默认 3/8000。
+    assert run_quota_for("WORK_ORDER").model_call_limit == 4
+    assert run_quota_for("WORK_ORDER").input_token_limit == 12000
+    assert run_quota_for("COLLECTION").model_call_limit == 4
+    assert run_quota_for("COLLECTION").input_token_limit == 12000
+    assert run_quota_for("UNKNOWN_AGENT").model_call_limit == 3
+    assert run_quota_for("UNKNOWN_AGENT").input_token_limit == 8000
 
 
 def test_input_token_estimate_matches_java_two_chars_per_token_budget() -> None:

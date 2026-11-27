@@ -641,30 +641,40 @@ class StaffFinanceToolControllerTest {
     }
 
     @Test
-    void knowledgeSearchIsWhitelistedForRole001Only() {
+    void knowledgeSearchSupportsRole001To003WithPageTypeAndOutboundFlag() {
         var grant = new LoopToolAuthority.Grant("ROLE-001", fixed, null, null);
         when(authority.authorize(turn, tenant, community, actor)).thenReturn(grant);
         when(authority.recheck(turn, tenant, community, actor)).thenReturn(grant);
-        // P018 §5.1：工具只接受服务端可信范围（Tenant/Community + 库内活角色），不再是裸 Tenant。
-        var scope = WikiScope.internalStaff(tenant, community, Set.of("ROLE-001"));
-        when(knowledge.searchPublished(scope, "装修押金", 5))
-                .thenReturn(List.of(new KnowledgeSearchService.KnowledgeSearchResult(
-                        UUID.randomUUID(), "装修押金规定", "装修前需缴纳押金。", "装修")));
+        when(knowledge.searchPublishedForStaff(tenant, community, Set.of("ROLE-001"), "装修押金", "POLICY", 5))
+                .thenReturn(new KnowledgeSearchService.StaffWikiSearchOutcome(
+                        List.of(new KnowledgeSearchService.WikiSearchHit(
+                                UUID.randomUUID(), "装修押金规定", "装修前需缴纳押金。", "装修",
+                                "POLICY", 2, List.of("OWNER"), "押金标准", "sec-1")),
+                        true));
         @SuppressWarnings("unchecked")
         var data = (Map<String, Object>)
                 api.read(StaffToolCatalog.KNOWLEDGE, "agent-runtime",
-                        body("{\"keyword\":\"装修押金\"}")).getBody().data();
+                        body("{\"keyword\":\"装修押金\",\"pageType\":\"POLICY\"}")).getBody().data();
         var items = (List<?>) data.get("items");
-        assertEquals(Set.of("articleId", "title", "snippet", "category"),
+        assertEquals(
+                Set.of("articleId", "title", "category", "pageType", "revisionNo",
+                        "audiences", "sectionHeading", "sectionAnchor", "snippet"),
                 ((Map<?, ?>) items.get(0)).keySet());
         assertEquals(1, data.get("total"));
+        assertEquals(Boolean.TRUE, data.get("internalWikiExcluded"));
+        assertEquals("POLICY", data.get("pageType"));
 
         var finance = new LoopToolAuthority.Grant("ROLE-003", fixed, null, null);
         when(authority.authorize(turn, tenant, community, actor)).thenReturn(finance);
-        assertThrows(
-                BusinessException.class,
-                () -> api.read(StaffToolCatalog.KNOWLEDGE, "agent-runtime",
-                        body("{\"keyword\":\"装修押金\"}")));
-        verify(knowledge).searchPublished(scope, "装修押金", 5);
+        when(authority.recheck(turn, tenant, community, actor)).thenReturn(finance);
+        when(knowledge.searchPublishedForStaff(tenant, community, Set.of("ROLE-003"), "装修押金", null, 5))
+                .thenReturn(new KnowledgeSearchService.StaffWikiSearchOutcome(List.of(), false));
+        @SuppressWarnings("unchecked")
+        var financeData = (Map<String, Object>)
+                api.read(StaffToolCatalog.KNOWLEDGE, "agent-runtime",
+                        body("{\"keyword\":\"装修押金\"}")).getBody().data();
+        assertEquals(Boolean.FALSE, financeData.get("internalWikiExcluded"));
+        verify(knowledge).searchPublishedForStaff(tenant, community, Set.of("ROLE-001"), "装修押金", "POLICY", 5);
+        verify(knowledge).searchPublishedForStaff(tenant, community, Set.of("ROLE-003"), "装修押金", null, 5);
     }
 }

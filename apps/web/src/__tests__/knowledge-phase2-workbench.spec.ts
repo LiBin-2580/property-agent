@@ -142,8 +142,14 @@ describe('P018 Phase 2 工作台组件安全与设计系统静态契约', () => 
 
     expect(sandboxPanelSource).toContain('runKnowledgeRetrievalSandbox')
     expect(sandboxPanelSource).toContain('SANDBOX_RATE_LIMIT_EXCEEDED')
-    expect(sandboxPanelSource).toContain('不会创建会话/消息/工单或写入知识缺口')
+    expect(sandboxPanelSource).toContain('EXTERNAL_SEND_DISABLED')
+    expect(sandboxPanelSource).toContain('物理零业务表写入')
+    expect(sandboxPanelSource).toContain('sandbox-audience-select')
+    expect(sandboxPanelSource).toContain('sandbox-role-select')
+    expect(sandboxPanelSource).toContain('sandbox-internal-sections')
 
+    expect(knowledgeBaseSource).toContain('控制内部受众知识（STAFF / REPAIR / COLLECTION）是否允许外发给外部模型')
+    expect(knowledgeBaseSource).not.toContain('控制内部员工侧知识发布')
     expect(knowledgeBaseSource).toContain('editor-live-preview')
     expect(knowledgeBaseSource).toContain('splitMarkdownSections(form.content)')
     expect(knowledgeBaseSource).toContain('sourceGapId')

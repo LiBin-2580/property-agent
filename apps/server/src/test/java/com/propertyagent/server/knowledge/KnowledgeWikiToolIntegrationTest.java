@@ -321,15 +321,84 @@ class KnowledgeWikiToolIntegrationTest {
     }
 
     @Test
-    void wikiTools_areForbiddenForOtherAgentTypes() throws Exception {
+    void wikiTools_returnSkippedWhenInternalOutboundDisabled_andIsolateRepairAndCollectionWhenEnabled()
+            throws Exception {
+        SeededPage ownerPage = KnowledgeWikiFixtures.seedOwnerPage(seed, TENANT_ID, COMMUNITY_ID,
+                "p3-owner", "业主公开页", "公告", "业主摘要", List.of(), "[]", "业主正文");
+        SeededPage repairPage1 = KnowledgeWikiFixtures.seedPage(seed, TENANT_ID, COMMUNITY_ID,
+                "p3-repair-1", "电梯故障排查 SOP", "REPAIR", null, "维修", "维修摘要1", List.of(), "[]",
+                "R".repeat(3_200));
+        SeededPage repairPage2 = KnowledgeWikiFixtures.seedPage(seed, TENANT_ID, COMMUNITY_ID,
+                "p3-repair-2", "水管漏水派单指引", "REPAIR", null, "维修", "维修摘要2", List.of(), "[]",
+                "W".repeat(3_200));
+        SeededPage repairPage3 = KnowledgeWikiFixtures.seedPage(seed, TENANT_ID, COMMUNITY_ID,
+                "p3-repair-3", "门禁检修规范", "REPAIR", null, "维修", "维修摘要3", List.of(), "[]",
+                "D".repeat(500));
+        SeededPage collectionPage = KnowledgeWikiFixtures.seedPage(seed, TENANT_ID, COMMUNITY_ID,
+                "p3-collection", "催缴异议合规口径", "COLLECTION", null, "财务", "催缴摘要", List.of(), "[]",
+                "催缴严禁承诺减免或修改账单");
+
         UUID workOrderRun = insertRun("WORK_ORDER");
+        UUID collectionRun = insertRun("COLLECTION");
 
-        JsonNode error = wikiIndexExpecting(403, "{\"mode\":\"FLAT\"}", workOrderRun);
-        assertEquals("FORBIDDEN", error.path("code").asText());
+        // 默认 internal_wiki_outbound_enabled = false：返回 200 SKIPPED，不抛 403 告警风暴
+        seed.update("UPDATE knowledge_outbound_setting SET internal_wiki_outbound_enabled = FALSE "
+                + "WHERE tenant_id = ? AND community_id = ?", TENANT_ID, COMMUNITY_ID);
+        JsonNode woSkipped = wikiIndexExpecting(200, "{\"mode\":\"FLAT\"}", workOrderRun);
+        assertEquals("SKIPPED", woSkipped.path("mode").asText());
+        assertEquals("INTERNAL_WIKI_OUTBOUND_DISABLED", woSkipped.path("skippedReason").asText());
+        assertEquals(0, woSkipped.path("totalPages").asInt());
+        JsonNode colReadSkipped = wikiReadPagesExpecting(200,
+                "{\"pageIds\":[\"" + collectionPage.articleId() + "\"]}", collectionRun);
+        assertEquals(0, colReadSkipped.path("pages").size());
+        assertEquals("INTERNAL_WIKI_OUTBOUND_DISABLED", colReadSkipped.path("skippedReason").asText());
 
-        JsonNode readError = wikiReadPagesExpecting(403,
-                "{\"pageIds\":[\"" + UUID.randomUUID() + "\"]}", workOrderRun);
-        assertEquals("FORBIDDEN", readError.path("code").asText());
+        // 开启 internal_wiki_outbound_enabled = true：严格按 agentType 隔离受众与预算（2 页 / 4,000 字）
+        seed.update("INSERT INTO knowledge_outbound_setting "
+                        + "(tenant_id, community_id, curation_outbound_enabled, internal_wiki_outbound_enabled, version) "
+                        + "VALUES (?, ?, FALSE, TRUE, 1) "
+                        + "ON CONFLICT (tenant_id, community_id) DO UPDATE SET internal_wiki_outbound_enabled = TRUE",
+                TENANT_ID, COMMUNITY_ID);
+
+        JsonNode woIndex = wikiIndexExpecting(200, "{\"mode\":\"FLAT\"}", workOrderRun);
+        assertEquals("FLAT", woIndex.path("mode").asText());
+        assertEquals(3, woIndex.path("totalPages").asInt());
+        java.util.Set<String> woIds = new java.util.HashSet<>();
+        woIndex.path("pages").forEach(p -> woIds.add(p.path("pageId").asText()));
+        assertTrue(woIds.contains(repairPage1.articleId().toString()));
+        assertFalse(woIds.contains(ownerPage.articleId().toString()), "WORK_ORDER 不得看到 OWNER 页");
+        assertFalse(woIds.contains(collectionPage.articleId().toString()), "WORK_ORDER 不得看到 COLLECTION 页");
+
+        // 维修/追缴仅允许 FLAT（拒绝 CATEGORIES）且最多 2 页
+        JsonNode badMode = wikiIndexExpecting(400, "{\"mode\":\"CATEGORIES\"}", workOrderRun);
+        assertEquals("INVALID_TOOL_ARGUMENT", badMode.path("code").asText());
+        JsonNode tooMany = wikiReadPagesExpecting(400,
+                "{\"pageIds\":[\"" + repairPage1.articleId() + "\",\"" + repairPage2.articleId()
+                        + "\",\"" + repairPage3.articleId() + "\"]}", workOrderRun);
+        assertEquals("INVALID_TOOL_ARGUMENT", tooMany.path("code").asText());
+
+        // 维修读取 2 页总字符受 4,000 字硬截断保护
+        JsonNode woRead = wikiReadPagesExpecting(200,
+                "{\"pageIds\":[\"" + repairPage1.articleId() + "\",\"" + repairPage2.articleId() + "\"]}",
+                workOrderRun);
+        assertTrue(woRead.path("truncated").asBoolean(), "维修读页超 4,000 字必须截断");
+        int totalChars = 0;
+        for (JsonNode page : woRead.path("pages")) {
+            totalChars += page.path("title").asText().length() + page.path("category").asText().length();
+            for (JsonNode sec : page.path("sections")) {
+                totalChars += sec.path("anchor").asText().length()
+                        + sec.path("heading").asText().length()
+                        + sec.path("content").asText().length();
+            }
+        }
+        assertTrue(totalChars <= 4_000, "维修总字符不得超过 4,000，实际 " + totalChars);
+
+        // 追缴只见 COLLECTION 页
+        JsonNode colIndex = wikiIndexExpecting(200, "{\"mode\":\"FLAT\"}", collectionRun);
+        assertEquals("FLAT", colIndex.path("mode").asText());
+        assertEquals(1, colIndex.path("totalPages").asInt());
+        assertEquals(collectionPage.articleId().toString(),
+                colIndex.path("pages").get(0).path("pageId").asText());
     }
 
     // ---------- 辅助 ----------

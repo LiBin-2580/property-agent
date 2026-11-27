@@ -351,17 +351,28 @@ def observed_facts(observations: Iterable[Observation], available: Iterable[str]
                             if value:
                                 details.append(f"第{o.step.stepNo}步动态：{value}。")
         elif key == "kb.article.search":
-            headers.append(f"第{o.step.stepNo}步 · 制度检索：本次返回 {o.rows} 条。")
+            headers.append(
+                f"第{o.step.stepNo}步 · 制度检索：本次返回 {o.rows} 条"
+                "（基于已发布知识修订版，非实时业务数据）。"
+            )
+            if data.get("internalWikiExcluded") is True:
+                headers.append("当前小区未开启内部知识外发，本次仅检索对外公开知识。")
             for row in rows:
                 if isinstance(row, dict):
                     parts = []
                     title = _long_field(row, "title", 200)
                     category = _field(row, "category")
-                    snippet = _long_field(row, "snippet", 203)
+                    revision_no = row.get("revisionNo")
+                    section_heading = _long_field(row, "sectionHeading", 300)
+                    snippet = _long_field(row, "snippet", 210)
                     if title:
                         parts.append(f"标题 {title}")
                     if category:
                         parts.append(f"分类 {category}")
+                    if type(revision_no) is int and revision_no > 0:
+                        parts.append(f"修订版 v{revision_no}")
+                    if section_heading:
+                        parts.append(f"章节 {section_heading}")
                     if snippet:
                         parts.append(f"摘要 {snippet}")
                     if parts:

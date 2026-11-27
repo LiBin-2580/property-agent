@@ -50,12 +50,41 @@ public record WikiScope(
                 Set.of(), CallerType.CUSTOMER_SERVICE);
     }
 
-    /** 内部员工助手（P017-T10 {@code kb.article.search}）：ROLE-001 可见全部内部受众。 */
+    /** 维修 Agent（AGENT-002）：仅 REPAIR 受众（P018 Phase 3）。 */
+    public static WikiScope repair(UUID tenantId, UUID communityId) {
+        return new WikiScope(tenantId, communityId, Set.of(KnowledgeAudience.REPAIR),
+                Set.of(), CallerType.INTERNAL_AGENT);
+    }
+
+    /** 追缴 Agent（AGENT-003）：仅 COLLECTION 受众（P018 Phase 3）。 */
+    public static WikiScope collection(UUID tenantId, UUID communityId) {
+        return new WikiScope(tenantId, communityId, Set.of(KnowledgeAudience.COLLECTION),
+                Set.of(), CallerType.INTERNAL_AGENT);
+    }
+
+    /**
+     * 内部员工助手（{@code kb.article.search}，P018 §5.1 / Phase 3 Q2）：
+     * {@code ROLE-001} 可见全部已发布受众；仅 {@code ROLE-002/003} 时仅见 {@code OWNER} 与
+     * {@code STAFF}（且 {@code STAFF.allowed_roles} 须命中库内活角色，绝不暴露 {@code REPAIR/COLLECTION} 专属页）。
+     */
     public static WikiScope internalStaff(UUID tenantId, UUID communityId, Set<String> activeRoles) {
-        return new WikiScope(tenantId, communityId,
-                Set.of(KnowledgeAudience.OWNER, KnowledgeAudience.STAFF,
-                        KnowledgeAudience.REPAIR, KnowledgeAudience.COLLECTION),
-                activeRoles, CallerType.INTERNAL_STAFF);
+        Set<String> roles = activeRoles == null ? Set.of() : Set.copyOf(activeRoles);
+        Set<String> audiences = roles.contains("ROLE-001")
+                ? Set.of(KnowledgeAudience.OWNER, KnowledgeAudience.STAFF,
+                        KnowledgeAudience.REPAIR, KnowledgeAudience.COLLECTION)
+                : Set.of(KnowledgeAudience.OWNER, KnowledgeAudience.STAFF);
+        return new WikiScope(tenantId, communityId, audiences, roles, CallerType.INTERNAL_STAFF);
+    }
+
+    /**
+     * 内部员工助手在 {@code internal_wiki_outbound_enabled=false} 时的降级范围（P018 Phase 3 Q3）：
+     * 仅检索对外公开的 {@code OWNER} 受众页。
+     */
+    public static WikiScope internalStaffOwnerOnly(
+            UUID tenantId, UUID communityId, Set<String> activeRoles) {
+        Set<String> roles = activeRoles == null ? Set.of() : Set.copyOf(activeRoles);
+        return new WikiScope(tenantId, communityId, Set.of(KnowledgeAudience.OWNER),
+                roles, CallerType.INTERNAL_STAFF);
     }
 
     /** 受众枚举常量（与数据库 CHECK 一致）。 */

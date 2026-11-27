@@ -1,7 +1,7 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.88.122
+version: 1.88.125
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -91,6 +91,7 @@ related_documents:
 [P017 T10 运营看板与制度检索](plans/active/P017-T10-ops-dashboard-knowledge-spec.md) 新增 `ops.dashboard.overview` 与 `kb.article.search`（仅 ROLE-001），看板服务补显式 roles 重载，知识复用 `KnowledgeSearchService`，目录 v6（13 工具），无新增 Migration。
 [P018 LLM Wiki 知识库与多 Agent 检索改造](plans/active/P018-llm-wiki-knowledge-spec.md)（Active v1.0.0）：确立 LLM 原生 Wiki 范式（PostgreSQL + FORCE RLS 托管 Markdown Wiki、受控两步式 LLM 目录导航、零扩展策略、`KNOWLEDGE_CURATOR` 零自动发布、V30 1:N 单一清理归口与 `knowledge_outbound_setting`）；独立 Spec Review 与差量复审 PASS 见 [design-review.md](reviews/P018/design-review.md)。Phase 1 Ticket 01～07 已完成实施、107 题真实模型检索评测全项达标及负责人手工闭环验收。
 [P018 Phase 2 管理端完整 Wiki 工作台](plans/active/P018-phase2-workbench-spec.md)（Active v1.0.2）：2026-11-27 已完成 `P018-P2-T01`～`T05` 全栈实施（`V52` `knowledge_curation_job_gap`、树/回滚/双向链接/缺口中心/检索调试沙盒、OpenAPI `v1.1.99` + Client、零新增依赖纯 TS 引擎与工作台 UI、Playwright E2E），Level C 双轴独立代码评审 PASS（[implementation-review.md](reviews/P018-P2/implementation-review.md)）且负责人手工视觉验收 PASS（[page-acceptance-checklist.md](reviews/P018-P2/page-acceptance-checklist.md)）。
+[P018 Phase 3 多 Agent Wiki 扩展](plans/active/P018-phase3-multi-agent-spec.md)（Active v1.0.2）：2026-11-27 已完成 `P018-P3-T01`～`T05` 全栈实施（零 DB Migration；员工助手 `kb.article.search` 修订版+章节升级与 `staff-query-tools-v7`、维修/追缴单步 3.0s 软超时轻量 Wiki 接入与 `wo-v2`/`col-v2`、多受众沙盒与外发文案对齐、OpenAPI `v1.1.100` + Client、多 Agent Eval 11/11 真实 `deepseek-flash` 冒烟），Level C 双轴独立代码评审差量复审 PASS（[implementation-review.md](reviews/P018-P3/implementation-review.md)）且负责人手工视觉验收 PASS（[page-acceptance-checklist.md](reviews/P018-P3/page-acceptance-checklist.md)）。
 - `docs/features/F001-owner-repair-miniapp.md`（Active；业主/维修微信小程序渠道增量需求 FR-MP-001～006）
 
 已归档 ExecPlan：P001～P016（含 P013 编号复用的两份计划）与 P016 B02～B04 的 13 份 Candidate 计划共 30 份位于 `docs/plans/completed/`；P016 B01 主 Spec 与 C01～C03、B02/B03 主 Spec 及部分 Candidate 执行计划归档于 `tasks/completed/`（本地材料）。收口结论以各计划头部归档记录与首节为准；`docs/reviews/`、`tasks/`、`evidence/` 中的对应材料只作追溯，不并行维护状态副本。编号说明：P013 存在编号复用——管理端前端迁移计划与小程序计划（`plans/completed/P013-owner-repair-miniapp.md`）共用同一编号；历史文档中"P013"按上下文区分，两份计划以完整文件名标识，双方 plan_id 保持不变以保留历史引用。
@@ -121,7 +122,7 @@ Migration 编号占用（并行计划纪律）：P006→V12~V13、P005→V16~V17
 - `docs/decisions/ADR-016-owner-repair-miniapp.md`：确认业主端与维修端微信小程序复用现有认证/API，原移动 Web 继续作为回退入口。
 - `docs/decisions/ADR-017-dcloud-build-security-exceptions.md`（Review v2.0.0）：五项旧接受均已从候选配置删除，受控DCloud/Jimp维护包及升级经兼容性/递归扫描验证，采用确认待完成；未续期旧例外。
 - `docs/decisions/ADR-022-api-infrastructure-failure-responses.md`：数据库连接故障由最外层 Filter（覆盖 REQUEST/ERROR dispatch）与 MVC Advice 统一返回 503 `application/problem+json`，稳定问题码 `SERVICE_UNAVAILABLE`，不泄露异常原文与连接细节；每个 `/api/v1` operation 显式声明 503 响应，不新增自动重试或熔断。
-- `docs/decisions/ADR-024-llm-native-wiki-two-step-retrieval.md`（Active）：确认 P018 采用 PostgreSQL + FORCE RLS 托管 Markdown Wiki + 受控两步式 LLM 目录导航 + 零数据库扩展（去 `pg_trgm`/早期向量库）与 3 层防幻觉/TOCTOU 转人工闭环，局部修订 `ADR-014`；`Recall@3 < 90%` 或 `Precision@1 < 85%` 时触发向量层复审。
+- `docs/decisions/ADR-024-llm-native-wiki-two-step-retrieval.md`（Active）：确认 P018 采用 PostgreSQL + FORCE RLS 托管 Markdown Wiki + 受控两步式 LLM 目录导航 + 零数据库扩展（去 `pg_trgm`/早期向量库）与 3 层防幻觉/TOCTOU 转人工闭环，局部修订 `ADR-014`；`Recall@3 < 90%` 或 `Precision@1 < 85%` 时触发向量层复审（2026-11-27 Phase 3 局部增补多 Agent 单步 3.0s 软超时导航、员工助手 `v7` 章节检索与多受众沙盒，确认不触发向量层）。
 - `docs/decisions/ADR-025-llm-wiki-curation-draft-only-and-immutable-revisions.md`（Active）：确认 `KNOWLEDGE_CURATOR` 零自动发布、不可变修订版双状态机（显式替代旧假设 2）、单活跃工作草稿 + 经理手工直发、V30 1:N 单一清理权威、`knowledge_outbound_setting` 双点门禁及独立 Model Gateway 故障域/模板。
 
 ## 基础阅读顺序
@@ -152,3 +153,5 @@ Migration 编号占用（并行计划纪律）：P006→V12~V13、P005→V16~V17
 - 2026-11-27：P018 Phase 1 Ticket 07 实施——新增 `tests/agent_eval/wiki_retrieval/`（30 页/107 题检索评测集与两步导航 harness，`Recall@3`/`Precision@1`/无答案识别/证据落地指标）；OpenAPI v1.1.97 为 `createKnowledgeArticle` 补 `confirmOwnerExposure`；修复缺口写入阻断 L3、非经理工作修订版元数据、DISABLED 摘要来源、丢弃审计等 Level C Review 发现；真实模型评测因本机缺模型网关配置未执行，ADR-024 门槛待负责人环境验证。
 - 2026-11-27：P018 Phase 2 设计收敛——登记 [P018 Phase 2 Spec](plans/active/P018-phase2-workbench-spec.md)（Active v1.0.0，Q1～Q14 确认定稿，5 票拆解，预留 `V52` 未实施），同步 `03-product-design.md`、`04-domain-model.md` 与 `08-quality-spec.md`；不新建 ADR-026。
 - 2026-11-27：P018 Phase 2 实施、评审与验收收口——交付 `V52__knowledge_curation_job_gap.sql`、Java 目录树/回滚/双向链接/缺口与 `GAP_TO_FAQ`/检索调试沙盒、Python `runtime/knowledge_sandbox.py`、OpenAPI `v1.1.99` 与生成 Client、零新增依赖纯 TS 引擎与工作台 UI、Playwright E2E；Level C 双轴独立代码评审 PASS（[implementation-review.md](reviews/P018-P2/implementation-review.md)）且负责人手工视觉验收 PASS（[page-acceptance-checklist.md](reviews/P018-P2/page-acceptance-checklist.md)）。
+- 2026-11-27：P018 Phase 3 设计收敛——登记 [P018 Phase 3 Spec](plans/active/P018-phase3-multi-agent-spec.md)（Active v1.0.0，Q1～Q12 确认定稿，5 票拆解，零新增 Migration，Coding Ready 待实施授权），局部增补 `ADR-024`（不新建 ADR-026），同步 `03-product-design.md`、`04-domain-model.md`、`07-ai-agent-spec.md`、`08-quality-spec.md` 与 `traceability-matrix.md`。
+- 2026-11-27：P018 Phase 3 实施、评审与验收收口——交付 `P018-P3-T01`～`T05`（零 DB Migration）、OpenAPI `v1.1.100` 与 Client、员工助手 `v7`、维修 `wo-v2`/追缴 `col-v2` 轻量 Wiki 接入、多受众沙盒与外发文案修正及真实 `deepseek-flash` 11/11 Live Eval；Level C 双轴独立评审差量复审 PASS（[implementation-review.md](reviews/P018-P3/implementation-review.md)）且负责人手工视觉验收 PASS（[page-acceptance-checklist.md](reviews/P018-P3/page-acceptance-checklist.md)）。

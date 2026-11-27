@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 产品设计
 status: Active
-version: 1.1.70
+version: 1.1.71
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
@@ -602,3 +602,8 @@ CSV 仅含批准白名单列（任务、账单编号/费用类型/未缴金额/�
   6. 检索调试沙盒（仅 `ROLE-001`，Phase 2 锁定 `OWNER` 视角）支持输入测试问题执行完整两步 Dry-Run 并展示目录模式、候选页/理由、1 跳提示、章节原文引用、试答与只读证据复核态及分阶段耗时，物理零会话/工单/缺口副作用。
 - 2026-11-26：v1.1.69，P018 Phase 0 传播——更新 `PAGE-KB-001` 权限边界、Phase 1 最小 AI 编译/外发/审核闭环与 Phase 2 完整工作台规划（[P018 Spec](plans/active/P018-llm-wiki-knowledge-spec.md)）。
 - 2026-11-27：v1.1.70，P018 Phase 2 设计收敛传播——细化 `PAGE-KB-001` 左右分栏工作台、角色只读边界、零依赖实时预览与段落 Diff、回滚/缺口双轨/沙盒交互规格（[P018 Phase 2 Spec](plans/active/P018-phase2-workbench-spec.md)）。
+- **Phase 3 多 Agent 扩展与沙盒多受众（2026-11-27 已定稿，见 [P018 Phase 3 Spec](plans/active/P018-phase3-multi-agent-spec.md)，待实施授权）**：
+  1. 工作对话页复用 T07 `availableTools`，在目录升至 `staff-query-tools-v7` 后自动对 `ROLE-002/003` 暴露「制度检索」能力标签、步骤名与示例问句；回答沿用规范文本摘要，展示修订版号、章节标题、非实时数据声明与 `internalWikiExcluded`（内部外发关闭降级提示），不新建独立引用弹窗；
+  2. `PAGE-KB-001` 检索调试沙盒（仅 `ROLE-001`）扩展支持 `OWNER / STAFF / REPAIR / COLLECTION` 受众切换（`STAFF` 支持 `simulateRole: ROLE-001/002/003`），非 `OWNER` 视角受 `internal_wiki_outbound_enabled` 约束（关闭返回 `403` 并引导至外发开关），按各受众生产真实检索链路展示诊断（`REPAIR`/`COLLECTION` 展示选页与注入章节预览而不套用客服试答）；
+  3. 修正 `PAGE-KB-001` 中 `internal_wiki_outbound_enabled` 说明文案，明确其控制非 `OWNER` 内部受众知识是否允许外发给外部模型。
+- 2026-11-27：v1.1.71，P018 Phase 3 设计收敛传播——同步工作对话 `ROLE-002/003` 制度检索暴露口径、`PAGE-KB-001` 沙盒多受众交互与外发开关说明文案（[P018 Phase 3 Spec](plans/active/P018-phase3-multi-agent-spec.md)）。

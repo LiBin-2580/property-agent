@@ -61,3 +61,9 @@ class CollectionState(TypedDict, total=False):
     model_call_count: int
     prompt_version: str
     schema_version: str
+
+    # P018 Phase 3：COLLECTION Wiki 辅助上下文与软降级观测
+    wiki_context_pages: list[dict[str, object]]
+    wiki_outcome: str
+    wiki_page_ids: list[str]
+    wiki_latency_ms: int

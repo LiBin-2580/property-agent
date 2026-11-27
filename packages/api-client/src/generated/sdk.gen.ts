@@ -527,7 +527,7 @@ export const readStaffLoopDashboardOverview = <ThrowOnError extends boolean = fa
 });
 
 /**
- * 只读检索已发布制度条目（仅 ROLE-001，仅标题/摘要/分类）
+ * 只读检索已发布制度修订版与章节摘要（P018 Phase 3 v7：ROLE-001/002/003，遵守内部外发开关）
  */
 export const readStaffLoopKnowledgeSearch = <ThrowOnError extends boolean = false>(options: Options<ReadStaffLoopKnowledgeSearchData, ThrowOnError>): RequestResult<ReadStaffLoopKnowledgeSearchResponses, ReadStaffLoopKnowledgeSearchErrors, ThrowOnError> => (options.client ?? client).post<ReadStaffLoopKnowledgeSearchResponses, ReadStaffLoopKnowledgeSearchErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -1949,9 +1949,9 @@ export const resolveKnowledgeGap = <ThrowOnError extends boolean = false>(option
 });
 
 /**
- * ROLE-001 检索调试沙盒（P018 Phase 2，无状态两步 Dry-Run）
+ * ROLE-001 多受众检索调试沙盒（P018 Phase 2/3，无状态生产同构 Dry-Run）
  *
- * 仅 ROLE-001；Phase 2 固定 OWNER（客服视角），复用生产目录/章节装配、两步导航 Prompt 与只读证据复核； 物理零业务副作用（不建会话/消息/工单/缺口），受小区每分钟 5 次与每日 50 次限流（429 SANDBOX_RATE_LIMIT_EXCEEDED），写脱敏审计。
+ * 仅 ROLE-001；支持 OWNER（默认，完整两步试答与证据复核）、STAFF（含 simulateRole，活角色章节检索预览）、 REPAIR/COLLECTION（单步 3 秒轻量选页与 ≤4,000 字章节预览，不套用客服试答）。 非 OWNER 视角须先校验 internal_wiki_outbound_enabled（关闭返回 403 EXTERNAL_SEND_DISABLED）； 物理零业务副作用（不建会话/消息/工单/缺口），受小区每分钟 5 次与每日 50 次限流（429 SANDBOX_RATE_LIMIT_EXCEEDED），写脱敏审计。
  */
 export const runKnowledgeRetrievalSandbox = <ThrowOnError extends boolean = false>(options: Options<RunKnowledgeRetrievalSandboxData, ThrowOnError>): RequestResult<RunKnowledgeRetrievalSandboxResponses, RunKnowledgeRetrievalSandboxErrors, ThrowOnError> => (options.client ?? client).post<RunKnowledgeRetrievalSandboxResponses, RunKnowledgeRetrievalSandboxErrors, ThrowOnError>({
     security: [{
@@ -3999,9 +3999,9 @@ export const agentQueryContext = <ThrowOnError extends boolean = false>(options:
 });
 
 /**
- * 读取受众隔离的 Wiki 目录（P018）
+ * 读取受众隔离的 Wiki 目录（P018 Phase 1/3）
  *
- * L1 只读（ToolWhitelist Phase 1 仅限 CUSTOMER_SERVICE）；服务端按 AgentRun 推导 WikiScope，绝不接受请求体传入受众/租户；超 150 页或 6000 token 自动返回 CATEGORIES_REQUIRED。
+ * L1 只读（ToolWhitelist 允许 CUSTOMER_SERVICE/WORK_ORDER/COLLECTION）；服务端按 AgentRun 推导 WikiScope，绝不接受请求体传入受众/租户；客服超预算返 CATEGORIES_REQUIRED，维修/追缴仅 FLAT 且超预算返 BUDGET_EXCEEDED，内部外发关闭返 200 SKIPPED（INTERNAL_WIKI_OUTBOUND_DISABLED）。
  */
 export const agentReadWikiIndex = <ThrowOnError extends boolean = false>(options: Options<AgentReadWikiIndexData, ThrowOnError>): RequestResult<AgentReadWikiIndexResponses, AgentReadWikiIndexErrors, ThrowOnError> => (options.client ?? client).post<AgentReadWikiIndexResponses, AgentReadWikiIndexErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -4014,9 +4014,9 @@ export const agentReadWikiIndex = <ThrowOnError extends boolean = false>(options
 });
 
 /**
- * 按页读取已发布 Wiki 章节与 1 跳强关联摘要（P018）
+ * 按页读取已发布 Wiki 章节与 1 跳强关联摘要（P018 Phase 1/3）
  *
- * L1 只读（ToolWhitelist Phase 1 仅限 CUSTOMER_SERVICE）；读取 1～3 张 PUBLISHED 且符合 WikiScope 的知识页章节（总正文硬上限 12,000 字）及最多 1 跳 ACTIVE SUPERSEDES/PREREQUISITE 摘要提示。
+ * L1 只读（ToolWhitelist 允许 CUSTOMER_SERVICE/WORK_ORDER/COLLECTION）；客服读取 1～3 页（总正文硬上限 12,000 字），维修/追缴服务端强制 1～2 页（总正文硬上限 4,000 字）且内部外发关闭返 200 空列表与 skippedReason=INTERNAL_WIKI_OUTBOUND_DISABLED；均附带最多 1 跳 ACTIVE SUPERSEDES/PREREQUISITE 摘要提示。
  */
 export const agentReadWikiPages = <ThrowOnError extends boolean = false>(options: Options<AgentReadWikiPagesData, ThrowOnError>): RequestResult<AgentReadWikiPagesResponses, AgentReadWikiPagesErrors, ThrowOnError> => (options.client ?? client).post<AgentReadWikiPagesResponses, AgentReadWikiPagesErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],

@@ -152,7 +152,7 @@ class CatalogEntry(Closed):
 
 
 class _File(Closed):
-    version: Literal["staff-query-tools-v6"]
+    version: Literal["staff-query-tools-v7"]
     maxToolSteps: int = Field(strict=True, ge=1, le=6)
     tools: tuple[CatalogEntry, ...] = Field(min_length=1, max_length=16)
 

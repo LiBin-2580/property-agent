@@ -94,6 +94,14 @@ related_documents:
 - 存量 `PUBLISHED` 文章迁移须确定性截取前 ~120 字生成初始 `summary` 保证首日目录可用。
 - 未来 Phase 3 员工助手（复用 `kb.article.search`）、维修/追缴（2～3 秒软超时静默降级）共享同一 Wiki 底座与隔离门面。
 
+### Phase 3 局部增补（2026-11-27，多 Agent 检索形态与门槛核验）
+
+经 Phase 1 107 题真实 `deepseek-flash` 评测（`Recall@3 = 1.000`、`Precision@1 = 0.957`、无答案识别 `1.000`、忠实度 `1.000`），确认**不触发向量层复审**。针对 Phase 3 其余三类内部消费方（见 [P018 Phase 3 Spec](../plans/active/P018-phase3-multi-agent-spec.md) Q1～Q12），在本 ADR 框架内补充三条受控检索形态决定（不另建 `ADR-026`）：
+
+1. **维修（`WORK_ORDER`）与追缴（`COLLECTION`）采用单步紧预算轻量导航（而非完整两步二级递归）**：目录为空 0 LLM 调用；目录非空时单步 `deepseek-flash`（`attempt_timeout=2.5s / max_retries=0`，`FLAT` 超预算返 `BUDGET_EXCEEDED` 不走二级分类）选 0～2 页，Java 服务端强制截断 ≤4,000 字，整段受 3.0 秒硬墙钟软超时与主决策配额安全垫保护（`calls=4 / input=12000`，至少预留 2 次调用与 6,000 input tokens）；`internal_wiki_outbound_enabled=false` 时工具返回 `200 OK + skippedReason: INTERNAL_WIKI_OUTBOUND_DISABLED` 以避免默认关闭时刷出大量 403 告警风暴；未命中不写客服专属 `knowledge_gap`。
+2. **员工助手沿用单工具 `kb.article.search`（`staff-query-tools-v7`，开放至 `ROLE-001/002/003`）**：升级 `KnowledgeSearchServiceImpl` 检索已发布修订版与章节（返回章节标题、锚点与修订版号，不灌入正文全文、不新增第二工具）；`internal_wiki_outbound_enabled=false` 时自动降级仅查 `OWNER` 公开页并显式标 `internalWikiExcluded: true`。
+3. **检索调试沙盒多受众生产同构**：仅 `ROLE-001` 可选 `OWNER / STAFF / REPAIR / COLLECTION`（`STAFF` 支持 `simulateRole`），非 `OWNER` 视角强校验 `internal_wiki_outbound_enabled`（关闭返 `403 EXTERNAL_SEND_DISABLED`），各受众按各自生产真实检索链路演练。
+
 ## 影响范围
 
 - `apps/server`：`knowledge` 模块表结构、Wiki Index 与章节读取端点、下线旧 `knowledge-search`、`reply-message` 前置复核、强类型 `AgentReplySource` 与 `ConversationResponseAssembler` 业主端裁剪、`create-work-item(knowledgeGapReason)` 与 `knowledge_gap_occurrence`。

@@ -52,7 +52,7 @@ public class StaffToolCatalog {
                     WORK_ORDER,
                     CONVERSATION);
     private static final String RESOURCE = "staff_tool_catalog.json";
-    public static final String VERSION = "staff-query-tools-v6";
+    public static final String VERSION = "staff-query-tools-v7";
     private static final JsonMapper JSON =
             JsonMapper.builder()
                     .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
@@ -187,6 +187,8 @@ public class StaffToolCatalog {
             Set.of("OPEN", "WAITING_OWNER", "WAITING_STAFF", "RESOLVED");
     private static final Set<String> CONVERSATION_CONTROL_STATES =
             Set.of("AGENT_ACTIVE", "HUMAN_TAKEOVER", "PAUSED");
+    private static final Set<String> KNOWLEDGE_PAGE_TYPES =
+            Set.of("FAQ", "POLICY", "SOP", "TROUBLESHOOTING", "GLOSSARY");
 
     private static boolean closedSchema(String id, JsonNode schema) {
         var allowed =
@@ -201,7 +203,7 @@ public class StaffToolCatalog {
                     case APPROVAL -> Set.of("view", "status", "createdFrom", "createdTo");
                     case AUDIT_EXCEPTION -> Set.of("status", "assignment");
                     case DASHBOARD -> Set.of("includeActivity");
-                    case KNOWLEDGE -> Set.of("keyword", "limit");
+                    case KNOWLEDGE -> Set.of("keyword", "limit", "pageType");
                     case WORK_ORDER -> Set.of("status", "riskLevel");
                     case CONVERSATION -> Set.of("statDate", "status", "controlState");
                     default -> Set.<String>of();
@@ -317,6 +319,8 @@ public class StaffToolCatalog {
         if (id.equals(KNOWLEDGE)) {
             if (!stringLength(props, "keyword", 1, 50)) return false;
             if (!integerRange(props, "limit", 1, 10)) return false;
+            if (!stringEnum(props, "pageType", KNOWLEDGE_PAGE_TYPES, Set.of("type", "enum")))
+                return false;
         }
         return true;
     }
@@ -390,6 +394,9 @@ public class StaffToolCatalog {
         return VERSION;
     }
 
+    /** T10 catalog (13 tools, kb.article.search ROLE-001 only); kept for historical turns. */
+    public static final String V6_DIGEST =
+            "54e6ca909a8e6994780a795f0741337744bc3676d6063180e449e7e31c69364c";
     /** T09-only intermediate catalog (11 tools); kept for builds that ran before T10 landed. */
     public static final String V5_DIGEST =
             "de3aa95d47a1baf725a1c010d309b7a0e09d82c70f0f7f4fcde2e784719ffa14";
@@ -402,7 +409,7 @@ public class StaffToolCatalog {
     public static final String V1_DIGEST =
             "2e9a862fa7521a06c9e1fb102c3513c68f6e8bb8966da5a59a2dc79f89961d59";
     private static final List<String> KNOWN_DIGESTS =
-            List.of(V5_DIGEST, V4_DIGEST, V3_DIGEST, V2_DIGEST, V1_DIGEST);
+            List.of(V6_DIGEST, V5_DIGEST, V4_DIGEST, V3_DIGEST, V2_DIGEST, V1_DIGEST);
 
     public String digest() {
         return digest;
@@ -419,8 +426,10 @@ public class StaffToolCatalog {
             return List.of(V4_DIGEST, V3_DIGEST, V2_DIGEST, V1_DIGEST);
         if (V5_DIGEST.equals(digest))
             return List.of(V5_DIGEST, V4_DIGEST, V3_DIGEST, V2_DIGEST, V1_DIGEST);
+        if (V6_DIGEST.equals(digest))
+            return List.of(V6_DIGEST, V5_DIGEST, V4_DIGEST, V3_DIGEST, V2_DIGEST, V1_DIGEST);
         return List.of(
-                digest, V5_DIGEST, V4_DIGEST, V3_DIGEST, V2_DIGEST, V1_DIGEST);
+                digest, V6_DIGEST, V5_DIGEST, V4_DIGEST, V3_DIGEST, V2_DIGEST, V1_DIGEST);
     }
 
     public int maxToolSteps() {

@@ -13,7 +13,6 @@ import com.propertyagent.server.billing.api.StaffBillingQueryPort;
 import com.propertyagent.server.billing.api.StaffLoopBillingQuery;
 import com.propertyagent.server.collection.api.StaffCollectionTaskQuery;
 import com.propertyagent.server.knowledge.api.KnowledgeSearchService;
-import com.propertyagent.server.knowledge.api.WikiScope;
 import com.propertyagent.server.operations.api.StaffAuditExceptionQueryPort;
 import com.propertyagent.server.operations.api.StaffAuditQueryPort;
 import com.propertyagent.server.operations.api.StaffDashboardQueryPort;
@@ -838,35 +837,41 @@ public class StaffFinanceToolController {
     }
 
     private Reply knowledgeSearch(Input call, LoopToolAuthority.Grant grant) {
-        toolRoles(grant, StaffToolCatalog.KNOWLEDGE);
+        Set<String> permittedRoles = toolRoles(grant, StaffToolCatalog.KNOWLEDGE);
         var a = call.arguments();
         String keyword = a.get("keyword").textValue();
         int limit = a.has("limit") ? a.get("limit").intValue() : 5;
-        // P018 §5.1：检索范围只取自服务端可信上下文与库内活角色，不读工具载荷里的 Tenant/角色。
-        var scope = WikiScope.internalStaff(call.tenantId(), call.communityId(), Set.copyOf(grant.roles()));
-        var rows = knowledge.searchPublished(scope, keyword, limit);
+        String pageType = a.has("pageType") ? a.get("pageType").textValue() : null;
+        // P018 Phase 3：检索范围只取自服务端可信上下文与库内活角色，并遵守小区级内部外发开关。
+        var outcome = knowledge.searchPublishedForStaff(
+                call.tenantId(), call.communityId(), permittedRoles, keyword, pageType, limit);
         var items =
-                rows.stream()
+                outcome.items().stream()
                         .limit(limit)
                         .map(
                                 row -> {
                                     Map<String, Object> item = new LinkedHashMap<>();
                                     item.put("articleId", row.articleId());
                                     item.put("title", row.title());
-                                    item.put("snippet", row.snippet());
                                     item.put("category", row.category());
+                                    item.put("pageType", row.pageType());
+                                    item.put("revisionNo", row.revisionNo());
+                                    item.put("audiences", row.audiences());
+                                    item.put("sectionHeading", row.sectionHeading());
+                                    item.put("sectionAnchor", row.sectionAnchor());
+                                    item.put("snippet", row.snippet());
                                     return item;
                                 })
                         .toList();
-        return new Reply(
-                items.size(),
-                Map.of(
-                        "keyword",
-                        keyword,
-                        "total",
-                        items.size(),
-                        "items",
-                        items));
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("keyword", keyword);
+        if (pageType != null) {
+            result.put("pageType", pageType);
+        }
+        result.put("total", items.size());
+        result.put("internalWikiExcluded", outcome.internalWikiExcluded());
+        result.put("items", items);
+        return new Reply(items.size(), result);
     }
 
     private static LocalDate parseDate(String text) {

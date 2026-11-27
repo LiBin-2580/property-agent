@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.74
+version: 1.1.75
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-11-26
+last_updated: 2026-11-27
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -413,4 +413,4 @@ FR-BILL-017、AC-059 → PAGE-BILL-001 16.d → 新增 ENTITY-BILL-006/007（V37
 - `FR-KB-001`、`FR-CS-001`（升级）、`AC-048`（权限收紧）、`AC-066` → `PAGE-KB-001` → `ENTITY-KB-001/004/005/006/007`、`STATE-KB-001`（I1～I9）→ `listKnowledgeArticles`/`getKnowledgeArticle`/`updateKnowledgeArticle`/`publishKnowledgeArticle`/`disableKnowledgeArticle`/`editKnowledgeReviewRevision`/`discardKnowledgeWorkingRevision`/`approveKnowledgeWorkingRevision`/`updateKnowledgeArticleAudiences`（OpenAPI v1.1.90）→ `TEST-KB-002`、`TEST-KB-004`、`TEST-SM-002`（`ADR-025`）。
 - `FR-KB-002`、`AC-049`（1:N 演进）、`AC-067` → `PAGE-KB-001` → `ENTITY-KB-002/003/008/009`（V30 单一清理归口、`knowledge_outbound_setting`）→ `importKnowledgeDocument`/`uploadKnowledgeCurationSource`/`getKnowledgeOutboundSettings`/`updateKnowledgeOutboundSettings`/`createKnowledgeCurationJob`/`getKnowledgeCurationJob`/`curateKnowledgeChunk`（OpenAPI v1.1.90）→ `TEST-KB-003`、`TEST-KB-005`（`ADR-025`）。
 - `FR-KB-003`、`FR-CS-005`（升级）、`AC-007`、`AC-068` → `PAGE-CS-002`、`FLOW-003` → `ENTITY-KB-001/004/005/007/010`、`AGENT-001` 两步式 LLM Wiki 导航与 3 层防幻觉门禁 → `agentReadWikiIndex`/`agentReadWikiPages`/`agentReplyMessage`（TOCTOU 409 + 强类型 `AgentReplySource` 业主裁剪）/`agentCreateWorkItem(knowledgeGapReason)`（OpenAPI v1.1.90，下线旧 `agentKnowledgeSearch`）→ `TEST-AGENT-002`（`ADR-024`）。
-- `FR-KB-004` → Phase 3 员工助手（复用 `kb.article.search`）与维修/追缴（2～3 秒软超时静默降级、严守 L2/L3 边界），实施状态以 [P018 Spec](plans/active/P018-llm-wiki-knowledge-spec.md) 为准；Phase 0 已达 Coding Ready，待负责人明确 Phase 1 实施授权。
+- `FR-KB-004` → Phase 3 多 Agent Wiki 扩展（[P018 Phase 3 Spec](plans/active/P018-phase3-multi-agent-spec.md) Active v1.0.0，2026-11-27 Coding Ready 待实施授权；零 DB Migration）：员工助手升级 `kb.article.search`（目录 `staff-query-tools-v7`，开放 `ROLE-001/002/003` + 活角色隔离 + 外发关闭降级 `OWNER`）、维修（`AGENT-002`）与追缴（`AGENT-003`）接入单步 3.0s 软超时轻量 Wiki 导航（2 页/4,000 字、`200 skippedReason`、`calls=4/input=12000`、严守 L3/L2 红线）、检索调试沙盒扩展多受众生产同构演练 → `TEST-KB-010`～`TEST-KB-013`（`ADR-024` Phase 3 局部增补）。批量维护作业 `REORGANIZE`/`REFRESH_DIFF` 拆至后续批次；向量层经 107 题实测不立项。

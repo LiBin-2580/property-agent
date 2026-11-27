@@ -32,6 +32,13 @@ from agents.customerservice.wiki import (
     valid_page_ids,
     valid_used_section_ids,
 )
+from agents.internal_wiki import (
+    INTERNAL_WIKI_ATTEMPT_TIMEOUT_SECONDS,
+    INTERNAL_WIKI_NAV_PROMPT_VERSION,
+    INTERNAL_WIKI_NAV_SCHEMA_VERSION,
+    internal_wiki_prompt,
+    valid_internal_page_ids,
+)
 from model_gateway.client import ModelGatewayClient, ModelGatewayError
 from model_gateway.schemas import ModelMessage, StructuredRequest
 from runtime.staff_model_error import model_failure_response
@@ -55,8 +62,9 @@ class SandboxNavigateRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    stage: Literal["SELECT_CATEGORIES", "SELECT_PAGES"]
+    stage: Literal["SELECT_CATEGORIES", "SELECT_PAGES", "SELECT_INTERNAL_PAGES"]
     question: str = Field(min_length=1, max_length=500)
+    audience: Literal["OWNER", "REPAIR", "COLLECTION"] | None = None
     categories: list[WikiIndexCategoryItem] = Field(
         default_factory=list, max_length=_MAX_CATEGORIES
     )
@@ -68,13 +76,15 @@ class SandboxNavigateRequest(BaseModel):
     def stage_payload_present(self) -> SandboxNavigateRequest:
         if self.stage == "SELECT_CATEGORIES" and not self.categories:
             raise ValueError("SELECT_CATEGORIES 必须提供非空 categories")
-        if self.stage == "SELECT_PAGES" and not self.catalog:
-            raise ValueError("SELECT_PAGES 必须提供非空 catalog")
+        if self.stage in ("SELECT_PAGES", "SELECT_INTERNAL_PAGES") and not self.catalog:
+            raise ValueError(f"{self.stage} 必须提供非空 catalog")
+        if self.stage == "SELECT_INTERNAL_PAGES" and self.audience not in ("REPAIR", "COLLECTION"):
+            raise ValueError("SELECT_INTERNAL_PAGES 必须指定 audience 为 REPAIR 或 COLLECTION")
         return self
 
 
 class SandboxNavigateResponse(BaseModel):
-    stage: Literal["SELECT_CATEGORIES", "SELECT_PAGES"]
+    stage: Literal["SELECT_CATEGORIES", "SELECT_PAGES", "SELECT_INTERNAL_PAGES"]
     matchStatus: Literal["MATCHED", "NO_MATCH"]
     selectedCategories: list[str] = Field(default_factory=list)
     selectedPageIds: list[str] = Field(default_factory=list)
@@ -133,18 +143,30 @@ async def sandbox_navigate(
         return JSONResponse({"code": "MODEL_UNAVAILABLE"}, status_code=503)
 
     if body.stage == "SELECT_CATEGORIES":
-        prompt_name = "cs-wiki-category-v1.txt"
+        system_prompt = prompt_template("cs-wiki-category-v1.txt")
         prompt_version = WIKI_CATEGORY_PROMPT_VERSION
         schema_version = WIKI_CATEGORY_SCHEMA_VERSION
+        timeout_seconds = WIKI_NAV_ATTEMPT_TIMEOUT_SECONDS
         payload: dict[str, object] = {
             "currentMessage": body.question,
             "recentMessages": [],
             "categories": [category.model_dump() for category in body.categories],
         }
+    elif body.stage == "SELECT_INTERNAL_PAGES":
+        system_prompt = internal_wiki_prompt()
+        prompt_version = INTERNAL_WIKI_NAV_PROMPT_VERSION
+        schema_version = INTERNAL_WIKI_NAV_SCHEMA_VERSION
+        timeout_seconds = INTERNAL_WIKI_ATTEMPT_TIMEOUT_SECONDS
+        payload = {
+            "audience": body.audience or "REPAIR",
+            "queryText": body.question,
+            "catalog": [page.model_dump(exclude_none=True) for page in body.catalog],
+        }
     else:
-        prompt_name = "cs-wiki-nav-v1.txt"
+        system_prompt = prompt_template("cs-wiki-nav-v1.txt")
         prompt_version = WIKI_NAV_PROMPT_VERSION
         schema_version = WIKI_NAV_SCHEMA_VERSION
+        timeout_seconds = WIKI_NAV_ATTEMPT_TIMEOUT_SECONDS
         payload = {
             "currentMessage": body.question,
             "recentMessages": [],
@@ -153,16 +175,14 @@ async def sandbox_navigate(
 
     structured = StructuredRequest(
         messages=[
-            ModelMessage(role="system", content=prompt_template(prompt_name)),
+            ModelMessage(role="system", content=system_prompt),
             ModelMessage(role="user", content=user_payload(payload)),
         ],
         prompt_version=prompt_version,
         schema_version=schema_version,
     )
     try:
-        completion = await client.chat_curation(
-            structured, http_timeout=WIKI_NAV_ATTEMPT_TIMEOUT_SECONDS
-        )
+        completion = await client.chat_curation(structured, http_timeout=timeout_seconds)
     except ModelGatewayError as exc:
         return model_failure_response(exc)
 
@@ -196,7 +216,11 @@ async def sandbox_navigate(
 
     allowed = {page.pageId for page in body.catalog}
     raw_selected = parsed.get("selectedPageIds")
-    page_ids = valid_page_ids(raw_selected, allowed)
+    page_ids = (
+        valid_internal_page_ids(raw_selected, allowed)
+        if body.stage == "SELECT_INTERNAL_PAGES"
+        else valid_page_ids(raw_selected, allowed)
+    )
     if parsed.get("matchStatus") != "MATCHED" or not page_ids:
         if parsed.get("matchStatus") == "MATCHED" and raw_selected:
             reason = reason or "模型返回了目录外或超限 pageId，已被防幻觉校验拦截"

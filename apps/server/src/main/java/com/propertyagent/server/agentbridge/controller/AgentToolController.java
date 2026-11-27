@@ -206,13 +206,18 @@ public class AgentToolController {
 
         return (Map<String, Object>) toolPipeline.run(ctx, "wiki-index", request, () -> {
             KnowledgeWikiService.WikiIndexResult index = knowledgeWikiService.index(
-                    WikiScope.customerService(ctx.tenantId(), ctx.communityId()),
+                    resolveWikiScope(ctx),
                     request.mode(), request.category());
 
             Map<String, Object> response = new HashMap<>();
             response.put("mode", index.mode());
             response.put("totalPages", index.totalPages());
-            if (!index.pages().isEmpty()) {
+            if (index.skippedReason() != null) {
+                response.put("skippedReason", index.skippedReason());
+            }
+            if (KnowledgeWikiService.MODE_SKIPPED.equals(index.mode())) {
+                response.put("pages", List.of());
+            } else if (!index.pages().isEmpty()) {
                 response.put("pages", index.pages().stream()
                         .map(page -> {
                             Map<String, Object> item = new HashMap<>();
@@ -258,10 +263,13 @@ public class AgentToolController {
 
         return (Map<String, Object>) toolPipeline.run(ctx, "wiki-read-pages", request, () -> {
             KnowledgeWikiService.WikiPageContentResult content = knowledgeWikiService.readPages(
-                    WikiScope.customerService(ctx.tenantId(), ctx.communityId()),
+                    resolveWikiScope(ctx),
                     request.pageIds());
 
             Map<String, Object> response = new HashMap<>();
+            if (content.skippedReason() != null) {
+                response.put("skippedReason", content.skippedReason());
+            }
             response.put("pages", content.pages().stream()
                     .map(page -> {
                         Map<String, Object> item = new HashMap<>();
@@ -859,6 +867,16 @@ public class AgentToolController {
                         "不支持的请求字段: " + field);
             }
         }
+    }
+
+    private static WikiScope resolveWikiScope(ToolContext ctx) {
+        return switch (ctx.agentType()) {
+            case "CUSTOMER_SERVICE" -> WikiScope.customerService(ctx.tenantId(), ctx.communityId());
+            case "WORK_ORDER" -> WikiScope.repair(ctx.tenantId(), ctx.communityId());
+            case "COLLECTION" -> WikiScope.collection(ctx.tenantId(), ctx.communityId());
+            default -> throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN,
+                    "当前 Agent 类型无权访问 Wiki 工具");
+        };
     }
 
     private static String text(Object value) {

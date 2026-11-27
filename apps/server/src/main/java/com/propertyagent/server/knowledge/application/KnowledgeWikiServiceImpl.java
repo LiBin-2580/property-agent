@@ -2,6 +2,7 @@ package com.propertyagent.server.knowledge.application;
 
 import com.propertyagent.server.knowledge.api.KnowledgeWikiService;
 import com.propertyagent.server.knowledge.api.WikiScope;
+import com.propertyagent.server.knowledge.repository.KnowledgeOutboundSettingsRepository;
 import com.propertyagent.server.knowledge.repository.KnowledgeWikiRepository;
 import com.propertyagent.server.knowledge.repository.KnowledgeWikiRepository.WikiHintRow;
 import com.propertyagent.server.knowledge.repository.KnowledgeWikiRepository.WikiIndexRow;
@@ -38,10 +39,14 @@ public class KnowledgeWikiServiceImpl implements KnowledgeWikiService {
     static final int MAX_INDEX_TOKENS = 6000;
     /** 目录预算折算系数：与 Spec “6000 token（约 12,000 字符）”一致。 */
     static final int CHARS_PER_TOKEN = 2;
-    /** 单次读取页数上限。 */
+    /** 单次读取页数上限（客服默认）。 */
     static final int MAX_READ_PAGES = 3;
-    /** 单次返回章节正文硬上限。 */
+    /** 单次返回章节正文硬上限（客服默认）。 */
     static final int MAX_READ_CHARS = 12_000;
+    /** 维修/追缴单次读取页数上限（P018 Phase 3 Q6/Q9）。 */
+    static final int INTERNAL_AGENT_MAX_READ_PAGES = 2;
+    /** 维修/追缴单次返回章节正文硬上限（P018 Phase 3 Q6/Q9）。 */
+    static final int INTERNAL_AGENT_MAX_READ_CHARS = 4_000;
     /** 关联摘要提示单条上限。 */
     static final int MAX_HINT_CHARS = 300;
     /** 每页最多附带的关联提示条数（每个关系至多 1 条）。 */
@@ -50,15 +55,31 @@ public class KnowledgeWikiServiceImpl implements KnowledgeWikiService {
     static final int CATEGORY_SAMPLE_TITLES = 3;
 
     private final KnowledgeWikiRepository repository;
+    private final KnowledgeOutboundSettingsRepository outboundSettings;
     private final ObjectMapper objectMapper;
 
-    public KnowledgeWikiServiceImpl(KnowledgeWikiRepository repository, ObjectMapper objectMapper) {
+    public KnowledgeWikiServiceImpl(
+            KnowledgeWikiRepository repository,
+            KnowledgeOutboundSettingsRepository outboundSettings,
+            ObjectMapper objectMapper) {
         this.repository = repository;
+        this.outboundSettings = outboundSettings;
         this.objectMapper = objectMapper;
     }
 
     @Override
     public WikiIndexResult index(WikiScope scope, String mode, String category) {
+        boolean internalAgent = scope.callerType() == WikiScope.CallerType.INTERNAL_AGENT;
+        if (internalAgent) {
+            if (!isInternalWikiOutboundEnabled(scope.tenantId(), scope.communityId())) {
+                return new WikiIndexResult(MODE_SKIPPED, 0, List.of(), List.of(),
+                        SKIPPED_OUTBOUND_DISABLED);
+            }
+            if (!MODE_FLAT.equals(mode)) {
+                throw new BusinessException("INVALID_TOOL_ARGUMENT", HttpStatus.BAD_REQUEST,
+                        "维修/追缴 Wiki 目录仅支持 FLAT 模式");
+            }
+        }
         List<WikiIndexRow> rows = repository.listPublishedPages(scope);
         if (MODE_CATEGORY_PAGES.equals(mode)) {
             // 第二级目录只承载单个分类，天然有界；预算降级只在单级 FLAT 判定。
@@ -82,8 +103,11 @@ public class KnowledgeWikiServiceImpl implements KnowledgeWikiService {
         }
         List<WikiIndexPage> pages = toIndexPages(scope, rows);
         WikiIndexResult flat = new WikiIndexResult(MODE_FLAT, rows.size(), pages, List.of());
-        // 超页数预算或序列化后超 token 预算：整体降级为两级目录，绝不静默截断页面。
+        // 超页数预算或序列化后超 token 预算：客服降级为两级目录，维修/追缴直接返 BUDGET_EXCEEDED。
         if (rows.size() > MAX_INDEX_PAGES || estimateTokens(flat) > MAX_INDEX_TOKENS) {
+            if (internalAgent) {
+                return new WikiIndexResult(MODE_BUDGET_EXCEEDED, rows.size(), List.of(), List.of());
+            }
             return new WikiIndexResult(MODE_CATEGORIES_REQUIRED, rows.size(), List.of(),
                     toCategories(rows));
         }
@@ -92,10 +116,16 @@ public class KnowledgeWikiServiceImpl implements KnowledgeWikiService {
 
     @Override
     public WikiPageContentResult readPages(WikiScope scope, List<UUID> pageIds) {
+        boolean internalAgent = scope.callerType() == WikiScope.CallerType.INTERNAL_AGENT;
+        if (internalAgent && !isInternalWikiOutboundEnabled(scope.tenantId(), scope.communityId())) {
+            return new WikiPageContentResult(List.of(), false, SKIPPED_OUTBOUND_DISABLED);
+        }
+        int maxPages = internalAgent ? INTERNAL_AGENT_MAX_READ_PAGES : MAX_READ_PAGES;
+        int maxChars = internalAgent ? INTERNAL_AGENT_MAX_READ_CHARS : MAX_READ_CHARS;
         List<UUID> distinct = new ArrayList<>(new LinkedHashSet<>(pageIds));
-        if (distinct.isEmpty() || distinct.size() > MAX_READ_PAGES) {
+        if (distinct.isEmpty() || distinct.size() > maxPages) {
             throw new BusinessException("INVALID_TOOL_ARGUMENT", HttpStatus.BAD_REQUEST,
-                    "pageIds 必须为 1～" + MAX_READ_PAGES + " 个去重页面");
+                    "pageIds 必须为 1～" + maxPages + " 个去重页面");
         }
         List<WikiSectionRow> rows = repository.listPublishedSections(scope, distinct);
         Map<UUID, List<WikiSectionRow>> grouped = new LinkedHashMap<>();
@@ -106,7 +136,7 @@ public class KnowledgeWikiServiceImpl implements KnowledgeWikiService {
 
         // 预算按“返回字段字符总量”计算（标题/分类/锚点/标题路径/正文/关联提示），
         // 只有确实截断或省略时才置 truncated，避免刚好用满预算被误报。
-        int remaining = MAX_READ_CHARS;
+        int remaining = maxChars;
         boolean truncated = false;
         boolean stopped = false;
         List<WikiPageContent> pages = new ArrayList<>();
@@ -173,6 +203,12 @@ public class KnowledgeWikiServiceImpl implements KnowledgeWikiService {
             throw new BusinessException("KNOWLEDGE_EVIDENCE_INVALID", HttpStatus.CONFLICT,
                     "引用章节已失效（页面停用、修订版变更或受众调整）");
         }
+    }
+
+    private boolean isInternalWikiOutboundEnabled(UUID tenantId, UUID communityId) {
+        return outboundSettings.find(tenantId, communityId)
+                .map(KnowledgeOutboundSettingsRepository.Settings::internalWikiOutboundEnabled)
+                .orElse(false);
     }
 
     private List<WikiIndexPage> toIndexPages(WikiScope scope, List<WikiIndexRow> rows) {

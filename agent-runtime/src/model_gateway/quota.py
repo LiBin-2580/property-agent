@@ -21,6 +21,8 @@ from model_gateway.schemas import (
 
 # 客服在线配额：意图 + wiki_navigate + compose_answer（两级目录时多一次导航）。
 CUSTOMER_SERVICE_QUOTA = RunQuota(model_call_limit=4, input_token_limit=16000)
+# 维修/追缴在线配额（P018 Phase 3 Q10）：单步轻量 Wiki 导航 + 主决策 + 最多 1 次无副作用重试。
+INTERNAL_AGENT_QUOTA = RunQuota(model_call_limit=4, input_token_limit=12000)
 DEFAULT_QUOTA = RunQuota()
 
 _CHARS_PER_TOKEN = 2
@@ -30,6 +32,8 @@ def run_quota_for(agent_type: str) -> RunQuota:
     """按 Agent 类型返回单 Run 配额；未单独配置的 Agent 保持默认值。"""
     if agent_type == "CUSTOMER_SERVICE":
         return CUSTOMER_SERVICE_QUOTA.model_copy()
+    if agent_type in ("WORK_ORDER", "COLLECTION"):
+        return INTERNAL_AGENT_QUOTA.model_copy()
     return DEFAULT_QUOTA.model_copy()
 
 
@@ -49,6 +53,14 @@ class QuotaEnforcingGateway:
     @property
     def tracker(self) -> RunQuotaTracker:
         return self._tracker
+
+    def has_remaining_budget(self, *, min_calls: int, min_input_tokens: int) -> bool:
+        """检查是否同时满足最低剩余调用次数与最低剩余输入 Token 安全垫。"""
+        remaining_calls = self._tracker.quota.model_call_limit - self._tracker.model_calls
+        remaining_tokens = (
+            self._tracker.quota.input_token_limit - self._tracker.input_tokens_used
+        )
+        return remaining_calls >= min_calls and remaining_tokens >= min_input_tokens
 
     async def chat_structured(
         self,

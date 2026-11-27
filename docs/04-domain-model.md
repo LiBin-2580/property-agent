@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 领域模型
 status: Active
-version: 1.1.42
+version: 1.1.43
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
@@ -129,6 +129,10 @@ related_documents:
   - **双向链接与反链（Outgoing Link / Backlink）**：`ROLE-001` 允许对 `DRAFT`/`DISABLED` 页预连 `ACTIVE` 链接；`ROLE-002/003` 仅见 `ACTIVE` 且对端同样对其可见的 `PUBLISHED` 页（零存在性泄漏）；`SUPERSEDES`/`PREREQUISITE` 创建与转正强制防环 `409 LINK_CYCLE_CONFLICT`。
   - **知识缺口闭环（Knowledge Gap Resolution）**：`GAP_TO_FAQ`（必填经理要点，1 作业 1 FAQ，经 `V52` `knowledge_curation_job_gap`）与手工缺口转草稿（经 `knowledge_article_version.source_gap_id`）均在**修订版发布成功同事务内**将关联 `OPEN` 缺口置 `RESOLVED` 并回填 `resolved_article_id`；`RESOLVED`/`ARCHIVED` 缺口复发受 200 上限保护自动重开 `OPEN`，`IGNORED` 保持静默并支持手动恢复。
   - **检索调试沙盒（Retrieval Dry-Run Sandbox）**：仅 `ROLE-001` 发起的无状态两步导航演练，Phase 2 锁定 `OWNER` 视角，物理零写工具/零业务副作用，仅记 `AuditEvent` 并受双域限流保护。
+- **Phase 3 多 Agent 扩展增量规则（2026-11-27，见 [P018 Phase 3 Spec](plans/active/P018-phase3-multi-agent-spec.md)）**：
+  - **内部知识外发门禁（Internal Wiki Outbound Gate）**：`knowledge_outbound_setting.internal_wiki_outbound_enabled`（默认关闭）统一控制非 `OWNER` 受众（`STAFF`/`REPAIR`/`COLLECTION`）外发给外部模型；关闭时维修/追缴以 `200 + skippedReason: INTERNAL_WIKI_OUTBOUND_DISABLED` 静默跳过（不刷 403 告警），员工助手 `kb.article.search` 降级仅检索已发布 `OWNER` 页并显式返回 `internalWikiExcluded: true`，沙盒非 `OWNER` 视角返 `403 EXTERNAL_SEND_DISABLED`。
+  - **软超时静默降级（Soft-Timeout Silent Degradation）**：维修与追缴的辅助 Wiki 检索受 3.0 秒硬墙钟（选页 `attempt_timeout=2.5s / max_retries=0`）、服务端 2 页/4,000 字上限与主决策配额安全垫保护，任何超时/异常/空目录/超预算均降级为空上下文并记结构化 `wikiOutcome`，不阻断派单或催缴，也不写入客服专属 `knowledge_gap`。
+  - **多受众沙盒演练（Multi-Audience Sandbox Dry-Run）**：仅 `ROLE-001` 可切换 `OWNER`/`STAFF`（含 `simulateRole`）/`REPAIR`/`COLLECTION` 视角，严格按各受众生产真实检索链路演练（`REPAIR`/`COLLECTION` 仅返回选页与注入章节诊断，不套用客服业主试答），物理零业务表写入。
 
 ### `STATE-CS-001` 对话控制
 

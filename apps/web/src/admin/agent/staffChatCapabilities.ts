@@ -49,7 +49,7 @@ const capabilityDescriptions: Record<ChatToolId, string> = {
   'ops.approval.query': '审批概况',
   'ops.audit_exception.query': '审计异常处置概况',
   'ops.dashboard.overview': '运营看板聚合指标与动态',
-  'kb.article.search': '已发布制度条目的标题与摘要',
+  'kb.article.search': '已发布制度修订版的标题、章节与摘要',
   'wo.work_order.overview': '工单概况与最近 7 天新建趋势',
   'cs.conversation.overview': '客服会话统计',
 }

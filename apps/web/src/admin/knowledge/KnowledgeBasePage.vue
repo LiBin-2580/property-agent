@@ -955,7 +955,7 @@ onBeforeUnmount(() => {
             </div>
             <div class="safety-switch">
               <el-switch v-model="outboundForm.internalWikiOutboundEnabled" active-text="内部 Wiki 外发" />
-              <p>控制内部员工侧知识发布；关闭时员工侧不接收新的 Wiki 外发内容。</p>
+              <p>控制内部受众知识（STAFF / REPAIR / COLLECTION）是否允许外发给外部模型（影响员工助手内部制度检索、维修/追缴 Agent 及非业主视角沙盒）。</p>
             </div>
             <div class="safety-actions">
               <span class="panel-caption">乐观锁版本 v{{ outboundSettings.version }}</span>
@@ -985,6 +985,7 @@ onBeforeUnmount(() => {
     <KnowledgeSandboxPanel
       v-if="canManage && workbenchSection === 'sandbox'"
       @navigate="jumpToArticle"
+      @open-outbound="scrollToSafetyPanel"
     />
 
     <div v-if="workbenchSection === 'workbench'" class="workbench-container">

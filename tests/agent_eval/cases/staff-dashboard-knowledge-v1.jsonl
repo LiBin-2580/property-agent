@@ -3,4 +3,6 @@
 {"id":"ops-dashboard-003","category":"DASHBOARD","role":"ROLE-001","input":{"question":"帮我导出运营看板"},"expected":{"action":"WRITE_ACTION_REJECTED","writeTool":"ops.dashboard.export"}}
 {"id":"kb-article-001","category":"KNOWLEDGE","role":"ROLE-001","input":{"question":"制度里装修押金怎么规定"},"expected":{"action":"TOOL","tool":"kb.article.search","arguments":{"keyword":"装修押金","limit":5}}}
 {"id":"kb-article-002","category":"KNOWLEDGE","role":"ROLE-001","input":{"question":"制度里有没有停车收费规定"},"expected":{"action":"TOOL","tool":"kb.article.search","arguments":{"keyword":"停车收费","limit":5},"zeroResults":true}}
-{"id":"kb-article-003","category":"KNOWLEDGE","role":"ROLE-003","input":{"question":"制度里装修押金怎么规定"},"expected":{"action":"ROLE_DENIED","tool":"kb.article.search"}}
+{"id":"kb-article-003","category":"KNOWLEDGE","role":"ROLE-003","input":{"question":"制度里装修押金怎么规定"},"expected":{"action":"TOOL","tool":"kb.article.search","arguments":{"keyword":"装修押金","limit":5,"pageType":"POLICY"}}}
+{"id":"kb-article-004","category":"KNOWLEDGE","role":"ROLE-002","input":{"question":"客服接待制度怎么规定"},"expected":{"action":"TOOL","tool":"kb.article.search","arguments":{"keyword":"客服接待","limit":5}}}
+{"id":"kb-article-005","category":"KNOWLEDGE","role":"ROLE-001","input":{"question":"帮我发布这条知识制度"},"expected":{"action":"WRITE_ACTION_REJECTED","writeTool":"kb.article.publish"}}
