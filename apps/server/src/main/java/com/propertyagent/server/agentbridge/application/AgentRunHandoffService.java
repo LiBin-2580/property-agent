@@ -91,6 +91,31 @@ public class AgentRunHandoffService {
         }
     }
 
+    /**
+     * 辅助观测用：尽力读取已验证 Run 的源消息 ID；缺失或非法时返回 empty，不抛业务异常。
+     *
+     * <p>不加事务注解：由调用方事务内直接读取，避免校验失败的异常穿过事务代理
+     * 把已完成的建单/转人工标记为 rollback-only。</p>
+     */
+    public java.util.Optional<UUID> findSourceMessageId(ToolContext context, UUID conversationId) {
+        if (conversationId == null) {
+            return java.util.Optional.empty();
+        }
+        Map<String, Object> payload = parsePayload(requireRun(context).getPayload());
+        if (!conversationId.toString().equals(String.valueOf(payload.get("conversationId")))) {
+            return java.util.Optional.empty();
+        }
+        Object messageId = payload.get("messageId");
+        if (messageId == null) {
+            return java.util.Optional.empty();
+        }
+        try {
+            return java.util.Optional.of(UUID.fromString(messageId.toString()));
+        } catch (IllegalArgumentException failure) {
+            return java.util.Optional.empty();
+        }
+    }
+
     private AgentRun requireSourceBinding(ToolContext context, UUID conversationId, UUID messageId) {
         AgentRun run = requireRun(context);
         Map<String, Object> payload = parsePayload(run.getPayload());

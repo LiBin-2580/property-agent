@@ -1,7 +1,7 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.96
+  version: 1.1.97
   owner: 李彬
   reviewers:
     - 曾旭辉
@@ -61,7 +61,7 @@ x-p017-t041-phase1-design:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.96
+  version: 1.1.97
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -9317,6 +9317,10 @@ components:
         audiences:
           type: array
           items: { $ref: '#/components/schemas/KnowledgeAudienceRule' }
+        confirmOwnerExposure:
+          type: boolean
+          default: false
+          description: audiences 含 OWNER 时必须为 true，否则 409 OWNER_EXPOSURE_CONFIRMATION_REQUIRED；确认创建后写入受众差量审计
     KnowledgeArticleUpdateRequest:
       type: object
       required: [title, content]
@@ -12482,3 +12486,6 @@ x-revisions:
   - 版本: 1.1.96
     日期: 2026-11-27
     内容: P018 Phase 1 Ticket 06——listKnowledgeArticles 新增 revisionStatus（DRAFT/IN_REVIEW/PUBLISHED）筛选，与修订版状态标签同语义。
+  - 版本: 1.1.97
+    日期: 2026-11-27
+    内容: P018 Phase 1 Ticket 07 收口——createKnowledgeArticle 补 confirmOwnerExposure（含 OWNER 受众时必须二次确认），对齐 I9 与受众更新接口。

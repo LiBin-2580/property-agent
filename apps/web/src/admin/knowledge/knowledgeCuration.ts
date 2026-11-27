@@ -418,10 +418,13 @@ export function useKnowledgeCuration(
     reviewLoading.value = false
   }
 
-  /** 切换页面/卸载：停止轮询并丢弃迟到响应。 */
+  /** 切换页面/卸载：停止轮询并丢弃所有在途响应（含审核详情）。 */
   function dispose(): void {
     stopPolling()
     requestSeq += 1
+    reviewSeq += 1
+    reviewLoading.value = false
+    reviewRevision.value = null
   }
 
   return {

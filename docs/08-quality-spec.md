@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.77
+version: 1.4.78
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-11-26
+last_updated: 2026-11-27
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - Definition of Done 与质量门禁
@@ -654,6 +654,7 @@ T03 用财务和客服实际登录：检查同一责任人多套房、未来到�
 
 - `TEST-KB-004`（Wiki 状态机、不变量 I1～I9 与隔离）：真实 PostgreSQL（`application_role` + FORCE RLS）验证全双域复合外键/唯一索引、I1/I2 部分唯一索引、I3 `CHECK`、I7 `BEFORE UPDATE` 不可变触发器、编辑已发布页不中断旧发布版且不递增 `Lock Version`（保护 `compare` 不误报 409）、`DISABLED` 无草稿重发自动克隆最新 `SUPERSEDED`、停用自动拒绝并发草稿、`discardWorkingRevision` 拒丢弃未发布页唯一草稿、`ROLE-002/003` 活角色过滤与空列表/`404`、受众扩大至 `OWNER` 二次确认与差量审计、以及旧 `/internal/agent-tools/knowledge-search` 下线无旁路。
 - `TEST-KB-005`（V30 1:N 单一清理与外发/策展护栏）：验证 `AC-049`/`TEST-KB-003` 向后兼容、存量 `knowledge_article_source` 回填、90 天清理单一归口 `knowledge_source_document` 并同事务将 `extracted_text` 置 `NULL`、`source_archived` 派生正确；`knowledge_outbound_setting` 默认关闭，作业创建与 Worker 派发双点返 `403 EXTERNAL_SEND_DISABLED`；Java Worker 90s 续约、分块失败整体 `FAILED` 零孤儿草稿、`CONFLICT_SKIPPED` 保护人工草稿、未核验引用服务端 `409 UNVERIFIED_CITATION` 及三条解阻路径审计、`KNOWLEDGE_CURATION` 独立限流/熔断/模板不波及在线通道与 P017 `deployment_proof`。
-- `TEST-AGENT-002`（P018 扩充）：按 §12.1 覆盖客服两步式 LLM Wiki 导航、`RunQuotaTracker` 接线、`reply-message` TOCTOU `409 KNOWLEDGE_EVIDENCE_INVALID` → `create_work_item`、强类型 `AgentReplySource` 业主端裁剪、`knowledge_gap_occurrence` 交错重试真幂等与 PII 脱敏/200 上限/90 天归档，以及 ≥100 条评测集 `Recall@3 ≥ 90%`、`Precision@1 ≥ 85%`、忠实度 100%。
+- `TEST-AGENT-002`（P018 扩充）：按 §12.1 覆盖客服两步式 LLM Wiki 导航、`RunQuotaTracker` 接线、`reply-message` TOCTOU `409 KNOWLEDGE_EVIDENCE_INVALID` → `create_work_item`、强类型 `AgentReplySource` 业主端裁剪、`knowledge_gap_occurrence` 交错重试真幂等与 PII 脱敏/200 上限/90 天归档，以及 ≥100 条评测集 `Recall@3 ≥ 90%`、`Precision@1 ≥ 85%`、忠实度 100%。评测集与 harness 固定在 `tests/agent_eval/wiki_retrieval/`（30 页/107 题），运行与结果口径见 [P018 检索评测记录](reviews/P018/retrieval-eval.md)；mock 基线不得作为模型质量或门槛 PASS 证据。
 - 2026-11-26：v1.4.76，P018 Phase 0 传播——更新 `TEST-KB-002` 与 `TEST-AGENT-002` 替代条款，新增 `TEST-KB-004`/`TEST-KB-005` 验收口径（仅更新测试规格，未运行）。
 - 2026-11-26：v1.4.77，P018 Phase 1 Ticket 03 实施——`TEST-AGENT-002` 主条款补齐 `usedSectionIds` 边界、系统截取 `snippet`（≤300 字）、客服 `RunQuotaTracker` `calls=4`/`input=16000` 超限降级、`AGENT_PAUSED`/`HUMAN_TAKEOVER` 不重复建单与 `knowledgeGapReason` 传递口径；Python 单测已按新口径通过（见 CURRENT P018 条目）。
+- 2026-11-27：v1.4.78，P018 Phase 1 Ticket 07——登记 Wiki 检索评测集/harness 路径（30 页、107 题、`Recall@3`/`Precision@1`/无答案识别/忠实度）并明确 mock 基线不得作为模型质量证据；真实模型评测待具备模型网关配置的环境执行。

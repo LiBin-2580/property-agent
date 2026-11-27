@@ -1,0 +1,1360 @@
+[
+  {
+    "pageId": "kb-property-fee",
+    "title": "物业费收费标准",
+    "pageType": "POLICY",
+    "category": "缴费标准",
+    "summary": "住宅与商铺物业费的计费单价、季度缴纳时间、逾期违约金和空置房优惠。",
+    "aliases": [
+      "物业费多少钱一平",
+      "物业费单价",
+      "物业费怎么算",
+      "物业费逾期"
+    ],
+    "headings": [
+      "收费标准",
+      "缴费周期与违约金",
+      "空置房优惠"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-property-fee#rate",
+        "anchor": "rate",
+        "heading": "收费标准",
+        "headingPath": [
+          "物业费收费标准",
+          "收费标准"
+        ],
+        "content": "住宅物业费按房屋建筑面积计收，标准为每月每平方米2.80元；商铺按每月每平方米5.50元。物业费不含公摊水电和车位管理费。"
+      },
+      {
+        "sectionId": "kb-property-fee#cycle",
+        "anchor": "cycle",
+        "heading": "缴费周期与违约金",
+        "headingPath": [
+          "物业费收费标准",
+          "缴费周期与违约金"
+        ],
+        "content": "物业费按季度预缴，每季度首月1日至15日缴纳当季费用；逾期未缴将按日加收万分之五违约金。"
+      },
+      {
+        "sectionId": "kb-property-fee#vacant",
+        "anchor": "vacant",
+        "heading": "空置房优惠",
+        "headingPath": [
+          "物业费收费标准",
+          "空置房优惠"
+        ],
+        "content": "房屋连续空置超过六个月且提前向物业报备的，空置期间物业费按标准的70%收取。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-parking-fee",
+    "title": "停车费收费标准",
+    "pageType": "POLICY",
+    "category": "缴费标准",
+    "summary": "产权车位管理费、租赁车位月租、临时停车计费与封顶规则。",
+    "aliases": [
+      "停车费",
+      "车位费",
+      "车位管理费",
+      "临时停车怎么收费"
+    ],
+    "headings": [
+      "业主车位费用",
+      "临时停车",
+      "缴费方式"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-parking-fee#owner",
+        "anchor": "owner",
+        "heading": "业主车位费用",
+        "headingPath": [
+          "停车费收费标准",
+          "业主车位费用"
+        ],
+        "content": "自有产权车位每月管理费80元；租赁地面车位每月300元，地下车位每月450元，费用含公共照明与保洁。"
+      },
+      {
+        "sectionId": "kb-parking-fee#visitor",
+        "anchor": "visitor",
+        "heading": "临时停车",
+        "headingPath": [
+          "停车费收费标准",
+          "临时停车"
+        ],
+        "content": "外来车辆临时停放30分钟内免费，超过30分钟按每小时5元计收，单日封顶30元。"
+      },
+      {
+        "sectionId": "kb-parking-fee#payment",
+        "anchor": "payment",
+        "heading": "缴费方式",
+        "headingPath": [
+          "停车费收费标准",
+          "缴费方式"
+        ],
+        "content": "车位费与物业费合并按季度缴纳，可在物业服务中心或线上缴费平台办理。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-utility-share",
+    "title": "公摊水电费",
+    "pageType": "POLICY",
+    "category": "缴费标准",
+    "summary": "公摊水电的分摊范围、住宅按面积分摊、商铺独立计量和每月公示安排。",
+    "aliases": [
+      "公摊电费",
+      "电梯电费怎么算",
+      "公共能耗",
+      "公摊怎么分摊"
+    ],
+    "headings": [
+      "分摊范围",
+      "分摊方式",
+      "公示与查询"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-utility-share#scope",
+        "anchor": "scope",
+        "heading": "分摊范围",
+        "headingPath": [
+          "公摊水电费",
+          "分摊范围"
+        ],
+        "content": "公摊水电包括公共照明、电梯运行、消防设施、绿化浇灌与景观水系用电用水。"
+      },
+      {
+        "sectionId": "kb-utility-share#method",
+        "anchor": "method",
+        "heading": "分摊方式",
+        "headingPath": [
+          "公摊水电费",
+          "分摊方式"
+        ],
+        "content": "住宅部分按建筑面积比例分摊；商铺按独立计量表据实结算，不参与住宅公摊。"
+      },
+      {
+        "sectionId": "kb-utility-share#publish",
+        "anchor": "publish",
+        "heading": "公示与查询",
+        "headingPath": [
+          "公摊水电费",
+          "公示与查询"
+        ],
+        "content": "每月10日前在小区公告栏和业主群公示上月公摊明细，业主可到物业服务中心查询。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-payment-method",
+    "title": "缴费方式与发票",
+    "pageType": "SOP",
+    "category": "缴费标准",
+    "summary": "物业费和车位费的三类缴费渠道，以及电子发票和纸质发票的申请时限。",
+    "aliases": [
+      "怎么交物业费",
+      "线上缴费",
+      "物业费发票",
+      "发票怎么开"
+    ],
+    "headings": [
+      "缴费渠道",
+      "发票开具"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-payment-method#channels",
+        "anchor": "channels",
+        "heading": "缴费渠道",
+        "headingPath": [
+          "缴费方式与发票",
+          "缴费渠道"
+        ],
+        "content": "可通过物业服务中心窗口、微信小程序、银行代扣三种方式缴纳物业费和车位费。"
+      },
+      {
+        "sectionId": "kb-payment-method#invoice",
+        "anchor": "invoice",
+        "heading": "发票开具",
+        "headingPath": [
+          "缴费方式与发票",
+          "发票开具"
+        ],
+        "content": "需要发票的业主在缴费后7个工作日内向物业服务中心申请，可选择电子发票或纸质发票。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-motor-parking",
+    "title": "机动车停放管理",
+    "pageType": "SOP",
+    "category": "停车管理",
+    "summary": "机动车须按位停放，访客车辆登记与24小时时限，以及违规停车的处理措施。",
+    "aliases": [
+      "汽车停放",
+      "小区停车规定",
+      "外来车能进吗",
+      "访客停车"
+    ],
+    "headings": [
+      "停放规则",
+      "访客车辆",
+      "违规处理"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-motor-parking#rule",
+        "anchor": "rule",
+        "heading": "停放规则",
+        "headingPath": [
+          "机动车停放管理",
+          "停放规则"
+        ],
+        "content": "机动车须停放在划定车位内，不得占用消防通道、人行道、绿化带和他人车位。"
+      },
+      {
+        "sectionId": "kb-motor-parking#visitor",
+        "anchor": "visitor",
+        "heading": "访客车辆",
+        "headingPath": [
+          "机动车停放管理",
+          "访客车辆"
+        ],
+        "content": "访客车辆须在门岗登记并由业主确认后方可进入，临时停放不得超过24小时。"
+      },
+      {
+        "sectionId": "kb-motor-parking#violation",
+        "anchor": "violation",
+        "heading": "违规处理",
+        "headingPath": [
+          "机动车停放管理",
+          "违规处理"
+        ],
+        "content": "违停车辆首次张贴提醒单，累计三次将限制进入小区，并在业主群公示车牌。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-nonmotor-parking",
+    "title": "非机动车停放管理",
+    "pageType": "SOP",
+    "category": "停车管理",
+    "summary": "电动自行车和自行车的指定停放区域、集中充电要求与堵塞楼道的清理规则。",
+    "aliases": [
+      "电瓶车放楼道",
+      "电动车停放",
+      "自行车停放",
+      "楼道停车",
+      "电动车上楼"
+    ],
+    "headings": [
+      "指定停放区域",
+      "充电要求",
+      "违规清理"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-nonmotor-parking#area",
+        "anchor": "area",
+        "heading": "指定停放区域",
+        "headingPath": [
+          "非机动车停放管理",
+          "指定停放区域"
+        ],
+        "content": "非机动车应停放在各楼栋负一层非机动车库或地面划线区域，不得停放在楼道、门厅和消防通道。"
+      },
+      {
+        "sectionId": "kb-nonmotor-parking#charging",
+        "anchor": "charging",
+        "heading": "充电要求",
+        "headingPath": [
+          "非机动车停放管理",
+          "充电要求"
+        ],
+        "content": "电动自行车须在集中充电桩充电，严禁私拉电线或在楼道、家中充电。"
+      },
+      {
+        "sectionId": "kb-nonmotor-parking#removal",
+        "anchor": "removal",
+        "heading": "违规清理",
+        "headingPath": [
+          "非机动车停放管理",
+          "违规清理"
+        ],
+        "content": "对堵塞楼道且无人认领的非机动车，物业将移至集中停放点并张贴认领通知。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-charging-pile",
+    "title": "充电桩使用",
+    "pageType": "SOP",
+    "category": "停车管理",
+    "summary": "地下车库充电桩的扫码使用、电费与服务费标准、异常安全处置。",
+    "aliases": [
+      "电动车充电",
+      "充电桩怎么用",
+      "充电怎么收费",
+      "充电桩服务费"
+    ],
+    "headings": [
+      "使用方法",
+      "收费标准",
+      "安全要求"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-charging-pile#usage",
+        "anchor": "usage",
+        "heading": "使用方法",
+        "headingPath": [
+          "充电桩使用",
+          "使用方法"
+        ],
+        "content": "地下车库充电桩支持扫码充电，首次使用需在小程序绑定房号和车牌。"
+      },
+      {
+        "sectionId": "kb-charging-pile#fee",
+        "anchor": "fee",
+        "heading": "收费标准",
+        "headingPath": [
+          "充电桩使用",
+          "收费标准"
+        ],
+        "content": "电费按0.65元每度计收，另收每次0.5元服务费，充满后自动断电。"
+      },
+      {
+        "sectionId": "kb-charging-pile#safety",
+        "anchor": "safety",
+        "heading": "安全要求",
+        "headingPath": [
+          "充电桩使用",
+          "安全要求"
+        ],
+        "content": "禁止使用非标充电器或改装电池，发现异常发热、冒烟应立即断电并联系物业。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-parking-lease",
+    "title": "车位租赁",
+    "pageType": "SOP",
+    "category": "停车管理",
+    "summary": "车位租赁登记与排队、租期押金和付款周期、禁止转租的限制。",
+    "aliases": [
+      "租车位",
+      "车位怎么租",
+      "车位排队",
+      "车位能转租吗"
+    ],
+    "headings": [
+      "租赁申请",
+      "租期与费用",
+      "转租限制"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-parking-lease#apply",
+        "anchor": "apply",
+        "heading": "租赁申请",
+        "headingPath": [
+          "车位租赁",
+          "租赁申请"
+        ],
+        "content": "业主可携带房产证明和行驶证到物业服务中心登记车位租赁需求，按登记时间排队。"
+      },
+      {
+        "sectionId": "kb-parking-lease#term",
+        "anchor": "term",
+        "heading": "租期与费用",
+        "headingPath": [
+          "车位租赁",
+          "租期与费用"
+        ],
+        "content": "地面车位租期最短三个月，最长一年；租金按季度缴纳，押金为一个月租金。"
+      },
+      {
+        "sectionId": "kb-parking-lease#transfer",
+        "anchor": "transfer",
+        "heading": "转租限制",
+        "headingPath": [
+          "车位租赁",
+          "转租限制"
+        ],
+        "content": "车位不得转租、转借给非本小区业主，发现后物业有权终止租赁合同。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-parking-violation",
+    "title": "违规停车处理",
+    "pageType": "SOP",
+    "category": "停车管理",
+    "summary": "占用消防通道或他人车位的投诉渠道、到场时限和严重违停的拖移处理。",
+    "aliases": [
+      "乱停车",
+      "占我车位",
+      "车被贴条",
+      "消防通道停车怎么办"
+    ],
+    "headings": [
+      "投诉处理",
+      "拖移处理"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-parking-violation#report",
+        "anchor": "report",
+        "heading": "投诉处理",
+        "headingPath": [
+          "违规停车处理",
+          "投诉处理"
+        ],
+        "content": "发现占用消防通道或他人车位，可拨打物业24小时服务电话，秩序维护员15分钟内到场处理。"
+      },
+      {
+        "sectionId": "kb-parking-violation#tow",
+        "anchor": "tow",
+        "heading": "拖移处理",
+        "headingPath": [
+          "违规停车处理",
+          "拖移处理"
+        ],
+        "content": "严重影响消防安全的车辆，物业将报警并配合拖移，费用由车主承担。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-renovation-apply",
+    "title": "装修申请流程",
+    "pageType": "SOP",
+    "category": "装修审批",
+    "summary": "装修前的申请材料、3个工作日审核、施工许可证、装修押金和施工保险要求。",
+    "aliases": [
+      "装修要办什么手续",
+      "装修申请",
+      "装修备案",
+      "装修押金什么时候退"
+    ],
+    "headings": [
+      "办理流程",
+      "装修押金",
+      "施工保险"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-renovation-apply#steps",
+        "anchor": "steps",
+        "heading": "办理流程",
+        "headingPath": [
+          "装修申请流程",
+          "办理流程"
+        ],
+        "content": "业主装修前须提交装修申请、施工图纸和施工单位资质，物业在3个工作日内完成审核并发放施工许可证。"
+      },
+      {
+        "sectionId": "kb-renovation-apply#deposit",
+        "anchor": "deposit",
+        "heading": "装修押金",
+        "headingPath": [
+          "装修申请流程",
+          "装修押金"
+        ],
+        "content": "装修押金按每户2000元收取，装修验收合格且无公共设施损坏后15个工作日内退还。"
+      },
+      {
+        "sectionId": "kb-renovation-apply#insurance",
+        "anchor": "insurance",
+        "heading": "施工保险",
+        "headingPath": [
+          "装修申请流程",
+          "施工保险"
+        ],
+        "content": "施工单位须购买施工责任险，施工人员凭临时出入证进场。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-renovation-time",
+    "title": "装修时间与噪音",
+    "pageType": "POLICY",
+    "category": "装修审批",
+    "summary": "允许施工的工作日时段、高噪音作业窗口、节假日禁工和噪音投诉处理。",
+    "aliases": [
+      "装修时间",
+      "周末能装修吗",
+      "装修噪音",
+      "几点可以装修"
+    ],
+    "headings": [
+      "施工时间",
+      "噪音控制",
+      "违规处理"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-renovation-time#allowed",
+        "anchor": "allowed",
+        "heading": "施工时间",
+        "headingPath": [
+          "装修时间与噪音",
+          "施工时间"
+        ],
+        "content": "装修施工时间为工作日8:30至12:00、14:00至18:00；法定节假日和周末全天禁止产生噪音的施工。"
+      },
+      {
+        "sectionId": "kb-renovation-time#noise",
+        "anchor": "noise",
+        "heading": "噪音控制",
+        "headingPath": [
+          "装修时间与噪音",
+          "噪音控制"
+        ],
+        "content": "电钻、切割等高噪音作业应集中在工作日9:00至11:00、15:00至17:00进行。"
+      },
+      {
+        "sectionId": "kb-renovation-time#complaint",
+        "anchor": "complaint",
+        "heading": "违规处理",
+        "headingPath": [
+          "装修时间与噪音",
+          "违规处理"
+        ],
+        "content": "接到噪音投诉后物业将上门劝阻，拒不整改的暂停施工许可证并报社区协调。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-renovation-waste",
+    "title": "装修垃圾清运",
+    "pageType": "SOP",
+    "category": "装修审批",
+    "summary": "装修垃圾装袋与指定堆放、物业统一清运、按建筑面积计收的清运费。",
+    "aliases": [
+      "装修垃圾怎么处理",
+      "建筑垃圾清运",
+      "装修垃圾费",
+      "装修垃圾放哪"
+    ],
+    "headings": [
+      "清运方式",
+      "收费标准"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-renovation-waste#method",
+        "anchor": "method",
+        "heading": "清运方式",
+        "headingPath": [
+          "装修垃圾清运",
+          "清运方式"
+        ],
+        "content": "装修垃圾须装袋后运至指定临时堆放点，由物业统一清运，不得堆放在楼道或垃圾桶旁。"
+      },
+      {
+        "sectionId": "kb-renovation-waste#fee",
+        "anchor": "fee",
+        "heading": "收费标准",
+        "headingPath": [
+          "装修垃圾清运",
+          "收费标准"
+        ],
+        "content": "装修垃圾清运费按建筑面积每平方米3元一次性收取，包含清运和消纳。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-structural-change",
+    "title": "承重墙与结构改动",
+    "pageType": "POLICY",
+    "category": "装修审批",
+    "summary": "严禁拆改承重墙、剪力墙和梁柱，非承重墙改动的结构安全审批要求。",
+    "aliases": [
+      "承重墙能砸吗",
+      "改户型",
+      "拆墙",
+      "非承重墙能改吗"
+    ],
+    "headings": [
+      "禁止行为",
+      "特殊审批"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-structural-change#forbidden",
+        "anchor": "forbidden",
+        "heading": "禁止行为",
+        "headingPath": [
+          "承重墙与结构改动",
+          "禁止行为"
+        ],
+        "content": "严禁拆除、改动承重墙、剪力墙、梁柱和公共管线；不得扩大门窗洞口影响结构安全。"
+      },
+      {
+        "sectionId": "kb-structural-change#approval",
+        "anchor": "approval",
+        "heading": "特殊审批",
+        "headingPath": [
+          "承重墙与结构改动",
+          "特殊审批"
+        ],
+        "content": "涉及非承重墙改动的，须提供原设计单位或具备资质机构出具的结构安全说明，经物业审核后实施。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-access-card",
+    "title": "门禁卡办理",
+    "pageType": "SOP",
+    "category": "门禁办理",
+    "summary": "业主和租户办理门禁卡的材料、首张免费与补办工本费、每户数量上限。",
+    "aliases": [
+      "门禁卡在哪办",
+      "办门禁卡",
+      "门禁卡多少钱",
+      "门禁卡最多几张"
+    ],
+    "headings": [
+      "办理材料",
+      "工本费",
+      "数量限制"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-access-card#materials",
+        "anchor": "materials",
+        "heading": "办理材料",
+        "headingPath": [
+          "门禁卡办理",
+          "办理材料"
+        ],
+        "content": "业主本人办理门禁卡须携带身份证和房产证明；租户须提供租赁合同和业主授权书。"
+      },
+      {
+        "sectionId": "kb-access-card#fee",
+        "anchor": "fee",
+        "heading": "工本费",
+        "headingPath": [
+          "门禁卡办理",
+          "工本费"
+        ],
+        "content": "首张门禁卡免费，补办每张收取工本费20元，现场制卡立等可取。"
+      },
+      {
+        "sectionId": "kb-access-card#limit",
+        "anchor": "limit",
+        "heading": "数量限制",
+        "headingPath": [
+          "门禁卡办理",
+          "数量限制"
+        ],
+        "content": "每户最多办理5张门禁卡，超出部分需说明用途并经物业经理审批。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-access-card-loss",
+    "title": "门禁卡挂失补办",
+    "pageType": "SOP",
+    "category": "门禁办理",
+    "summary": "门禁卡遗失后的挂失渠道、原卡即时失效、补办材料与费用。",
+    "aliases": [
+      "门禁卡丢了",
+      "门禁卡挂失",
+      "补办门禁卡",
+      "门禁卡丢了怎么办"
+    ],
+    "headings": [
+      "挂失",
+      "补办"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-access-card-loss#report",
+        "anchor": "report",
+        "heading": "挂失",
+        "headingPath": [
+          "门禁卡挂失补办",
+          "挂失"
+        ],
+        "content": "门禁卡遗失后应立即通过物业电话或小程序挂失，挂失后原卡即时失效。"
+      },
+      {
+        "sectionId": "kb-access-card-loss#replace",
+        "anchor": "replace",
+        "heading": "补办",
+        "headingPath": [
+          "门禁卡挂失补办",
+          "补办"
+        ],
+        "content": "挂失后携带身份证到物业服务中心补办，工本费20元，原卡余额转入新卡。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-visitor-register",
+    "title": "访客登记",
+    "pageType": "SOP",
+    "category": "门禁办理",
+    "summary": "访客证件登记与业主确认、每日探访时间、超时接领要求。",
+    "aliases": [
+      "访客怎么进",
+      "朋友来访",
+      "访客登记",
+      "访客最晚几点"
+    ],
+    "headings": [
+      "登记流程",
+      "探访时间"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-visitor-register#process",
+        "anchor": "process",
+        "heading": "登记流程",
+        "headingPath": [
+          "访客登记",
+          "登记流程"
+        ],
+        "content": "访客须在门岗出示有效证件，由业主通过门禁对讲或电话确认后登记进入，离开时注销。"
+      },
+      {
+        "sectionId": "kb-visitor-register#hours",
+        "anchor": "hours",
+        "heading": "探访时间",
+        "headingPath": [
+          "访客登记",
+          "探访时间"
+        ],
+        "content": "访客进入时间为每日6:00至23:00，超时需业主到门岗接领并说明情况。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-face-recognition",
+    "title": "人脸识别录入",
+    "pageType": "SOP",
+    "category": "门禁办理",
+    "summary": "人脸录入渠道与生效时间、信息用途与删除权、租户和未成年人授权要求。",
+    "aliases": [
+      "刷脸进小区",
+      "人脸识别怎么录",
+      "人脸门禁",
+      "人脸信息能删吗"
+    ],
+    "headings": [
+      "录入方式",
+      "授权与撤回",
+      "未成年人"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-face-recognition#enroll",
+        "anchor": "enroll",
+        "heading": "录入方式",
+        "headingPath": [
+          "人脸识别录入",
+          "录入方式"
+        ],
+        "content": "业主本人可在物业服务中心或小程序提交人脸照片，审核通过后24小时内生效。"
+      },
+      {
+        "sectionId": "kb-face-recognition#consent",
+        "anchor": "consent",
+        "heading": "授权与撤回",
+        "headingPath": [
+          "人脸识别录入",
+          "授权与撤回"
+        ],
+        "content": "人脸信息仅用于本小区门禁通行，业主可随时申请删除；租户录入须经业主书面同意。"
+      },
+      {
+        "sectionId": "kb-face-recognition#minors",
+        "anchor": "minors",
+        "heading": "未成年人",
+        "headingPath": [
+          "人脸识别录入",
+          "未成年人"
+        ],
+        "content": "未成年人人脸录入须由监护人陪同并签署同意书。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-repair-channel",
+    "title": "报修渠道与信息",
+    "pageType": "SOP",
+    "category": "报修流程",
+    "summary": "电话、小程序和前台三种报修方式，报修需提供的房号、故障和上门时间信息。",
+    "aliases": [
+      "怎么报修",
+      "报修电话",
+      "在哪里报修",
+      "报修要说什么"
+    ],
+    "headings": [
+      "报修方式",
+      "报修信息"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-repair-channel#channels",
+        "anchor": "channels",
+        "heading": "报修方式",
+        "headingPath": [
+          "报修渠道与信息",
+          "报修方式"
+        ],
+        "content": "可通过物业24小时服务电话、微信小程序报修或到物业服务中心前台登记。"
+      },
+      {
+        "sectionId": "kb-repair-channel#info",
+        "anchor": "info",
+        "heading": "报修信息",
+        "headingPath": [
+          "报修渠道与信息",
+          "报修信息"
+        ],
+        "content": "报修时请提供房号、联系人、故障描述和方便上门时间，紧急事项请直接致电。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-repair-sla",
+    "title": "维修响应时限",
+    "pageType": "SOP",
+    "category": "报修流程",
+    "summary": "漏水停电困人等紧急维修30分钟到场、一般维修24小时上门、延期须提前说明。",
+    "aliases": [
+      "报修多久上门",
+      "维修时效",
+      "急修多久到",
+      "维修延期"
+    ],
+    "headings": [
+      "紧急维修",
+      "一般维修",
+      "延期说明"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-repair-sla#emergency",
+        "anchor": "emergency",
+        "heading": "紧急维修",
+        "headingPath": [
+          "维修响应时限",
+          "紧急维修"
+        ],
+        "content": "漏水、停电、电梯困人等紧急维修30分钟内到场，一般故障2小时内响应。"
+      },
+      {
+        "sectionId": "kb-repair-sla#normal",
+        "anchor": "normal",
+        "heading": "一般维修",
+        "headingPath": [
+          "维修响应时限",
+          "一般维修"
+        ],
+        "content": "门窗、灯具、下水道等一般维修在24小时内上门，需预约的按约定时间处理。"
+      },
+      {
+        "sectionId": "kb-repair-sla#delay",
+        "anchor": "delay",
+        "heading": "延期说明",
+        "headingPath": [
+          "维修响应时限",
+          "延期说明"
+        ],
+        "content": "因配件采购或外部单位原因无法按时完成的，维修人员须提前电话说明并约定新时间。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-repair-entry",
+    "title": "入户维修规范",
+    "pageType": "SOP",
+    "category": "报修流程",
+    "summary": "上门预约与委托陪同、工装工牌鞋套和现场清理、燃气电路改造的专业单位要求。",
+    "aliases": [
+      "维修上门",
+      "师傅入户",
+      "维修要在家吗",
+      "维修人员规范"
+    ],
+    "headings": [
+      "预约上门",
+      "服务规范",
+      "安全提示"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-repair-entry#appointment",
+        "anchor": "appointment",
+        "heading": "预约上门",
+        "headingPath": [
+          "入户维修规范",
+          "预约上门"
+        ],
+        "content": "维修人员上门前会电话预约，业主不在家时可委托家人或物业管家陪同。"
+      },
+      {
+        "sectionId": "kb-repair-entry#conduct",
+        "anchor": "conduct",
+        "heading": "服务规范",
+        "headingPath": [
+          "入户维修规范",
+          "服务规范"
+        ],
+        "content": "维修人员须穿工装、佩戴工牌、自带鞋套，完工后清理现场并请业主签字确认。"
+      },
+      {
+        "sectionId": "kb-repair-entry#safety",
+        "anchor": "safety",
+        "heading": "安全提示",
+        "headingPath": [
+          "入户维修规范",
+          "安全提示"
+        ],
+        "content": "涉及燃气、电路改造的维修须由专业单位实施，物业不承接燃气管道改动。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-repair-fee",
+    "title": "维修收费",
+    "pageType": "POLICY",
+    "category": "报修流程",
+    "summary": "公共区域维修免费、户内有偿维修的上门费与材料费、开发商保修期内的处理。",
+    "aliases": [
+      "维修收费吗",
+      "维修多少钱",
+      "上门费",
+      "保修期内维修"
+    ],
+    "headings": [
+      "公共维修",
+      "户内维修",
+      "保修期"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-repair-fee#public",
+        "anchor": "public",
+        "heading": "公共维修",
+        "headingPath": [
+          "维修收费",
+          "公共维修"
+        ],
+        "content": "公共区域设施设备的日常维修由物业承担，不向业主另行收费。"
+      },
+      {
+        "sectionId": "kb-repair-fee#private",
+        "anchor": "private",
+        "heading": "户内维修",
+        "headingPath": [
+          "维修收费",
+          "户内维修"
+        ],
+        "content": "户内自用部位维修提供有偿服务，上门费30元，材料费按实际用量另计，维修前会出示价目表。"
+      },
+      {
+        "sectionId": "kb-repair-fee#warranty",
+        "anchor": "warranty",
+        "heading": "保修期",
+        "headingPath": [
+          "维修收费",
+          "保修期"
+        ],
+        "content": "开发商保修期内的房屋质量问题，由物业协助联系开发商免费维修。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-pet-dog",
+    "title": "养犬规定",
+    "pageType": "POLICY",
+    "category": "宠物与快递",
+    "summary": "养犬登记与疫苗、遛犬牵绳和清理粪便、儿童游乐场等禁入区域。",
+    "aliases": [
+      "小区能养狗吗",
+      "遛狗规定",
+      "养狗要办证吗",
+      "狗能进电梯吗"
+    ],
+    "headings": [
+      "养犬登记",
+      "遛犬要求",
+      "禁入区域"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-pet-dog#license",
+        "anchor": "license",
+        "heading": "养犬登记",
+        "headingPath": [
+          "养犬规定",
+          "养犬登记"
+        ],
+        "content": "小区内养犬须办理养犬登记证并每年年检，犬只须接种狂犬疫苗。"
+      },
+      {
+        "sectionId": "kb-pet-dog#leash",
+        "anchor": "leash",
+        "heading": "遛犬要求",
+        "headingPath": [
+          "养犬规定",
+          "遛犬要求"
+        ],
+        "content": "遛犬须由成年人牵绳，绳长不超过1.5米，并随身携带清理工具及时清理粪便。"
+      },
+      {
+        "sectionId": "kb-pet-dog#forbidden",
+        "anchor": "forbidden",
+        "heading": "禁入区域",
+        "headingPath": [
+          "养犬规定",
+          "禁入区域"
+        ],
+        "content": "犬只不得进入儿童游乐场、健身区和地下车库，乘坐电梯应避开高峰并怀抱或牵短绳。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-pet-noise",
+    "title": "宠物扰民处理",
+    "pageType": "SOP",
+    "category": "宠物与快递",
+    "summary": "宠物噪音的先沟通、物业上门核实劝导、社区和公安介入流程与证据要求。",
+    "aliases": [
+      "狗叫扰民",
+      "猫叫吵",
+      "宠物噪音",
+      "邻居狗一直叫"
+    ],
+    "headings": [
+      "处理流程",
+      "记录要求"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-pet-noise#process",
+        "anchor": "process",
+        "heading": "处理流程",
+        "headingPath": [
+          "宠物扰民处理",
+          "处理流程"
+        ],
+        "content": "邻居可先友好沟通；持续扰民的向物业投诉，物业上门核实并劝导，必要时报社区和公安处理。"
+      },
+      {
+        "sectionId": "kb-pet-noise#evidence",
+        "anchor": "evidence",
+        "heading": "记录要求",
+        "headingPath": [
+          "宠物扰民处理",
+          "记录要求"
+        ],
+        "content": "投诉时请提供房号、时间段和录音等证据，便于物业和社区核实。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-parcel",
+    "title": "快递代收与快递柜",
+    "pageType": "SOP",
+    "category": "宠物与快递",
+    "summary": "智能快递柜位置与超时计费、物业前台代收范围、丢件错取的协助处理。",
+    "aliases": [
+      "快递放哪",
+      "快递柜怎么用",
+      "代收快递",
+      "快递丢了怎么办"
+    ],
+    "headings": [
+      "快递柜",
+      "物业代收",
+      "丢件处理"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-parcel#locker",
+        "anchor": "locker",
+        "heading": "快递柜",
+        "headingPath": [
+          "快递代收与快递柜",
+          "快递柜"
+        ],
+        "content": "小区东门和南门设有智能快递柜，快递员扫码投递后业主凭取件码取件，超24小时按1元每天计费。"
+      },
+      {
+        "sectionId": "kb-parcel#desk",
+        "anchor": "desk",
+        "heading": "物业代收",
+        "headingPath": [
+          "快递代收与快递柜",
+          "物业代收"
+        ],
+        "content": "物业前台可代收快递，业主凭房号和手机号领取；生鲜、贵重物品和到付件不予代收。"
+      },
+      {
+        "sectionId": "kb-parcel#lost",
+        "anchor": "lost",
+        "heading": "丢件处理",
+        "headingPath": [
+          "快递代收与快递柜",
+          "丢件处理"
+        ],
+        "content": "快递丢失或错取请先联系快递公司和快递柜客服，物业协助调取监控。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-fire-lane",
+    "title": "消防通道管理",
+    "pageType": "POLICY",
+    "category": "消防安全",
+    "summary": "消防通道和安全出口禁止占用、每日巡查与三日清理、举报电话与到场时限。",
+    "aliases": [
+      "消防通道停车",
+      "楼道堆物",
+      "安全出口",
+      "消防通道被堵"
+    ],
+    "headings": [
+      "通道要求",
+      "巡查清理",
+      "举报"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-fire-lane#rule",
+        "anchor": "rule",
+        "heading": "通道要求",
+        "headingPath": [
+          "消防通道管理",
+          "通道要求"
+        ],
+        "content": "消防通道、疏散楼梯和安全出口严禁停车、堆物或上锁，须保持24小时畅通。"
+      },
+      {
+        "sectionId": "kb-fire-lane#inspection",
+        "anchor": "inspection",
+        "heading": "巡查清理",
+        "headingPath": [
+          "消防通道管理",
+          "巡查清理"
+        ],
+        "content": "物业每日巡查消防通道，发现堆物张贴清理通知，三日内未清理的按无主物品处理。"
+      },
+      {
+        "sectionId": "kb-fire-lane#report",
+        "anchor": "report",
+        "heading": "举报",
+        "headingPath": [
+          "消防通道管理",
+          "举报"
+        ],
+        "content": "发现占用消防通道可拨打物业电话或12345举报，物业须30分钟内到场处置。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-charging-safety",
+    "title": "电动车充电安全",
+    "pageType": "POLICY",
+    "category": "消防安全",
+    "summary": "禁止电动车及电池进楼入户和飞线充电，电池异常时远离并联系物业处置。",
+    "aliases": [
+      "电动车能上楼吗",
+      "电池起火",
+      "飞线充电",
+      "电池鼓包"
+    ],
+    "headings": [
+      "禁止行为",
+      "异常处置"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-charging-safety#forbidden",
+        "anchor": "forbidden",
+        "heading": "禁止行为",
+        "headingPath": [
+          "电动车充电安全",
+          "禁止行为"
+        ],
+        "content": "严禁电动自行车及电池进入电梯、楼道和住宅室内充电，严禁飞线充电和改装电池。"
+      },
+      {
+        "sectionId": "kb-charging-safety#response",
+        "anchor": "response",
+        "heading": "异常处置",
+        "headingPath": [
+          "电动车充电安全",
+          "异常处置"
+        ],
+        "content": "发现电池鼓包、异味或冒烟应立即远离并拨打物业电话，物业将切断电源并使用灭火器处置。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-high-rise-throw",
+    "title": "高空抛物",
+    "pageType": "POLICY",
+    "category": "消防安全",
+    "summary": "禁止从阳台窗户抛掷物品、物业调取监控配合警方、造成损失依法追偿。",
+    "aliases": [
+      "高空扔东西",
+      "楼上抛物",
+      "高空坠物",
+      "阳台掉东西"
+    ],
+    "headings": [
+      "禁止规定",
+      "举报与取证"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-high-rise-throw#rule",
+        "anchor": "rule",
+        "heading": "禁止规定",
+        "headingPath": [
+          "高空抛物",
+          "禁止规定"
+        ],
+        "content": "严禁从阳台、窗户向外抛掷任何物品，违者将报公安机关依法处理。"
+      },
+      {
+        "sectionId": "kb-high-rise-throw#report",
+        "anchor": "report",
+        "heading": "举报与取证",
+        "headingPath": [
+          "高空抛物",
+          "举报与取证"
+        ],
+        "content": "发现高空抛物可立即联系物业，物业将调取监控并配合警方调查；造成损失的依法追偿。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-elevator",
+    "title": "电梯使用与故障",
+    "pageType": "SOP",
+    "category": "公共环境",
+    "summary": "电梯困人按警铃或致电物业、30分钟到场、禁止超载和运载超长超重物品。",
+    "aliases": [
+      "电梯困人",
+      "电梯坏了",
+      "电梯维修",
+      "电梯超载"
+    ],
+    "headings": [
+      "困人处置",
+      "使用规范"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-elevator#emergency",
+        "anchor": "emergency",
+        "heading": "困人处置",
+        "headingPath": [
+          "电梯使用与故障",
+          "困人处置"
+        ],
+        "content": "电梯困人时请按轿厢内警铃或拨打物业24小时电话，切勿强行扒门，维修人员30分钟内到场。"
+      },
+      {
+        "sectionId": "kb-elevator#usage",
+        "anchor": "usage",
+        "heading": "使用规范",
+        "headingPath": [
+          "电梯使用与故障",
+          "使用规范"
+        ],
+        "content": "禁止超载、运载超长超重物品或在轿厢内蹦跳；装修材料须袋装并避开高峰。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-noise",
+    "title": "噪音扰民",
+    "pageType": "POLICY",
+    "category": "公共环境",
+    "summary": "22:00至次日6:00安静时段、噪音投诉的先沟通后物业劝阻、社区或公安处理。",
+    "aliases": [
+      "邻居太吵",
+      "晚上噪音",
+      "广场舞噪音",
+      "安静时段"
+    ],
+    "headings": [
+      "安静时段",
+      "投诉处理"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-noise#hours",
+        "anchor": "hours",
+        "heading": "安静时段",
+        "headingPath": [
+          "噪音扰民",
+          "安静时段"
+        ],
+        "content": "每日22:00至次日6:00为安静时段，禁止装修、聚会、乐器等高噪音活动。"
+      },
+      {
+        "sectionId": "kb-noise#process",
+        "anchor": "process",
+        "heading": "投诉处理",
+        "headingPath": [
+          "噪音扰民",
+          "投诉处理"
+        ],
+        "content": "噪音扰民可先与邻居沟通，无法解决的联系物业上门劝阻，持续发生的报社区或公安处理。"
+      }
+    ]
+  },
+  {
+    "pageId": "kb-contact",
+    "title": "物业联系方式与服务时间",
+    "pageType": "FAQ",
+    "category": "物业服务",
+    "summary": "物业服务中心位置、24小时服务电话、前台业务办理时间和线上小程序可用时间。",
+    "aliases": [
+      "物业电话",
+      "物业几点上班",
+      "服务中心在哪",
+      "24小时电话"
+    ],
+    "headings": [
+      "联系方式",
+      "服务时间"
+    ],
+    "sections": [
+      {
+        "sectionId": "kb-contact#contact",
+        "anchor": "contact",
+        "heading": "联系方式",
+        "headingPath": [
+          "物业联系方式与服务时间",
+          "联系方式"
+        ],
+        "content": "物业服务中心位于小区北门1号楼一层，24小时服务电话400-800-1234，紧急维修全天值守。"
+      },
+      {
+        "sectionId": "kb-contact#hours",
+        "anchor": "hours",
+        "heading": "服务时间",
+        "headingPath": [
+          "物业联系方式与服务时间",
+          "服务时间"
+        ],
+        "content": "前台业务办理时间为每日8:30至18:00，节假日照常开放；线上小程序全天可用。"
+      }
+    ]
+  }
+]

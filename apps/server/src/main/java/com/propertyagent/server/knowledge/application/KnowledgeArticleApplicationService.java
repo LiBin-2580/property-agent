@@ -131,6 +131,12 @@ public class KnowledgeArticleApplicationService {
         List<KnowledgeAudienceRule> rules = request.audiences() == null || request.audiences().isEmpty()
                 ? List.of(new KnowledgeAudienceRule(KnowledgeAudienceRule.STAFF, null))
                 : normalizeAudienceRules(request.audiences());
+        // I9：创建时直接向 OWNER 开放同样需要显式二次确认，避免绕过受众更新接口。
+        if (rules.stream().anyMatch(rule -> KnowledgeAudienceRule.OWNER.equals(rule.audience()))
+                && !request.ownerExposureConfirmed()) {
+            throw new BusinessException("OWNER_EXPOSURE_CONFIRMATION_REQUIRED", HttpStatus.CONFLICT,
+                    "向业主开放知识内容需要显式二次确认");
+        }
 
         KnowledgeArticle article = new KnowledgeArticle();
         article.setId(articleId);
@@ -375,6 +381,10 @@ public class KnowledgeArticleApplicationService {
                 ? REJECT_DISCARDED : truncate(reason.trim(), MAX_REJECT_REASON);
         revisions.updateStatus(ctx.tenantId(), ctx.communityId(), working.id(),
                 KnowledgeRevision.STATUS_REJECTED, ctx.operatorId(), null, rejectReason);
+        insertEvent(ctx, article, "DISCARDED", working.status(), KnowledgeRevision.STATUS_REJECTED);
+        audit(articleId, "KNOWLEDGE_REVISION_DISCARDED", working.status(),
+                KnowledgeRevision.STATUS_REJECTED, "L2", rejectReason,
+                Map.of("versionId", working.id().toString(), "revisionNo", working.versionNo()));
         log.info("丢弃工作修订版 operatorId={} articleId={} versionId={}",
                 ctx.operatorId(), articleId, working.id());
     }
@@ -504,7 +514,7 @@ public class KnowledgeArticleApplicationService {
                 throw notFound(ctx, articleId, "getKnowledgeArticle");
             }
         }
-        return toResponse(article);
+        return toResponse(article, access.manager());
     }
 
     /**
@@ -554,6 +564,7 @@ public class KnowledgeArticleApplicationService {
                 articles.stream().map(KnowledgeArticle::getId).toList());
         Map<UUID, KnowledgeRevisionSummary> publishedByArticle = new LinkedHashMap<>();
         Map<UUID, KnowledgeRevisionSummary> workingByArticle = new LinkedHashMap<>();
+        Map<UUID, KnowledgeRevisionSummary> latestByArticle = new LinkedHashMap<>();
         for (KnowledgeRevisionSummary summary : revisions.listRevisionSummaries(
                 ctx.tenantId(), ctx.communityId(),
                 articles.stream().map(KnowledgeArticle::getId).toList())) {
@@ -563,12 +574,21 @@ public class KnowledgeArticleApplicationService {
                     || KnowledgeRevision.STATUS_IN_REVIEW.equals(summary.status())) {
                 workingByArticle.put(summary.articleId(), summary);
             }
+            if (!KnowledgeRevision.STATUS_DRAFT.equals(summary.status())
+                    && !KnowledgeRevision.STATUS_IN_REVIEW.equals(summary.status())
+                    && !KnowledgeRevision.STATUS_REJECTED.equals(summary.status())) {
+                latestByArticle.merge(summary.articleId(), summary,
+                        (existing, candidate) -> candidate.versionNo() > existing.versionNo()
+                                ? candidate : existing);
+            }
         }
         List<KnowledgeArticleResponse> items = articles.stream()
                 .map(article -> toResponse(article,
                         rulesByArticle.getOrDefault(article.getId(), List.of()),
                         publishedByArticle.get(article.getId()),
-                        workingByArticle.get(article.getId())))
+                        workingByArticle.get(article.getId()),
+                        latestByArticle.get(article.getId()),
+                        access.manager()))
                 .toList();
         return new KnowledgeArticlePage(offset, limit, total, items);
     }
@@ -643,29 +663,44 @@ public class KnowledgeArticleApplicationService {
     }
 
     private KnowledgeArticleResponse toResponse(KnowledgeArticle article) {
+        return toResponse(article, true);
+    }
+
+    private KnowledgeArticleResponse toResponse(KnowledgeArticle article, boolean includeWorkingMetadata) {
         TenantContext ctx = requireContext();
         List<KnowledgeAudienceRule> rules = audiences.list(ctx.tenantId(), ctx.communityId(), article.getId());
-        KnowledgeRevisionSummary published = revisions.listRevisionSummaries(
-                        ctx.tenantId(), ctx.communityId(), List.of(article.getId())).stream()
+        List<KnowledgeRevisionSummary> summaries = revisions.listRevisionSummaries(
+                ctx.tenantId(), ctx.communityId(), List.of(article.getId()));
+        KnowledgeRevisionSummary published = summaries.stream()
                 .filter(KnowledgeRevisionSummary::published).findFirst().orElse(null);
+        // DISABLED 的可见摘要只取仍可代表对外内容的修订版；停用时被置 REJECTED 的并发草稿不得混入。
+        KnowledgeRevisionSummary latest = summaries.stream()
+                .filter(summary -> !KnowledgeRevision.STATUS_DRAFT.equals(summary.status())
+                        && !KnowledgeRevision.STATUS_IN_REVIEW.equals(summary.status())
+                        && !KnowledgeRevision.STATUS_REJECTED.equals(summary.status()))
+                .max(java.util.Comparator.comparingInt(KnowledgeRevisionSummary::versionNo))
+                .orElse(null);
         KnowledgeRevisionSummary working = revisions.findWorkingVersion(
                         ctx.tenantId(), ctx.communityId(), article.getId())
                 .map(revision -> new KnowledgeRevisionSummary(revision.articleId(), revision.id(),
                         revision.versionNo(), revision.status(), revision.summary(),
                         revision.aliases(), false))
                 .orElse(null);
-        return toResponse(article, rules, published, working);
+        return toResponse(article, rules, published, working, latest, includeWorkingMetadata);
     }
 
     private KnowledgeArticleResponse toResponse(KnowledgeArticle article,
                                                 List<KnowledgeAudienceRule> rules,
                                                 KnowledgeRevisionSummary published,
-                                                KnowledgeRevisionSummary working) {
+                                                KnowledgeRevisionSummary working,
+                                                KnowledgeRevisionSummary latest,
+                                                boolean includeWorkingMetadata) {
         // 摘要/别名取“对外可见修订版”：已发布页取 PUBLISHED；纯草稿页取工作草稿；
-        // DISABLED 且无发布修订版时不下发草稿摘要，避免与投影列（最后发布内容）不一致。
+        // DISABLED 无发布修订版时取最近一次修订版（停用前内容），避免编辑回填丢字段。
         KnowledgeRevisionSummary visible = published != null
                 ? published
-                : (STATUS_DRAFT.equals(article.getStatus()) ? working : null);
+                : (STATUS_DRAFT.equals(article.getStatus()) ? working
+                        : (STATUS_DISABLED.equals(article.getStatus()) ? latest : null));
         return new KnowledgeArticleResponse(
                 article.getId(),
                 article.getSlug(),
@@ -678,8 +713,8 @@ public class KnowledgeArticleApplicationService {
                 article.getStatus(),
                 article.getVersion(),
                 article.getPublishedVersionId(),
-                working == null ? null : working.id(),
-                working == null ? null : working.status(),
+                !includeWorkingMetadata || working == null ? null : working.id(),
+                !includeWorkingMetadata || working == null ? null : working.status(),
                 rules,
                 article.getPublishedAt(),
                 article.getPublishedBy(),
@@ -812,6 +847,11 @@ public class KnowledgeArticleApplicationService {
     }
 
     private void insertEvent(TenantContext ctx, KnowledgeArticle article, String action, String fromStatus) {
+        insertEvent(ctx, article, action, fromStatus, action);
+    }
+
+    private void insertEvent(TenantContext ctx, KnowledgeArticle article, String action,
+                             String fromStatus, String toStatus) {
         KnowledgeArticleEvent event = new KnowledgeArticleEvent();
         event.setId(UUID.randomUUID());
         event.setTenantId(ctx.tenantId());
@@ -819,7 +859,7 @@ public class KnowledgeArticleApplicationService {
         event.setArticleId(article.getId());
         event.setAction(action);
         event.setFromStatus(fromStatus);
-        event.setToStatus(action);
+        event.setToStatus(toStatus);
         event.setOperatedBy(ctx.operatorId());
         event.setVersion(article.getVersion() == null ? null : article.getVersion().intValue());
         event.setOccurredAt(Instant.now());

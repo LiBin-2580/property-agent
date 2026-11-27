@@ -1126,6 +1126,10 @@ export type KnowledgeArticleCreateRequest = {
     summary?: string;
     aliases?: Array<string>;
     audiences?: Array<KnowledgeAudienceRule>;
+    /**
+     * audiences 含 OWNER 时必须为 true，否则 409 OWNER_EXPOSURE_CONFIRMATION_REQUIRED；确认创建后写入受众差量审计
+     */
+    confirmOwnerExposure?: boolean;
 };
 
 export type KnowledgeArticleUpdateRequest = {

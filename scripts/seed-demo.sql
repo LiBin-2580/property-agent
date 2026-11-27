@@ -350,13 +350,50 @@ VALUES
 
 -- 18. 插入知识库文章
 
-INSERT INTO knowledge_article (id, tenant_id, community_id, title, content, category, status, published_at, published_by, version)
+INSERT INTO knowledge_article (id, tenant_id, community_id, slug, page_type, title, content, category, status, published_at, published_by, version)
 VALUES
-    ('aaaaaaaa-8000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222', '物业费缴纳方式', '物业费可以通过以下方式缴纳：\n1. 现金缴纳：到物业办公室缴纳\n2. 微信/支付宝：扫描物业提供的二维码\n3. 银行转账：转账到物业指定账户\n\n缴费时间：每月1-15日\n咨询电话：010-12345678', '缴费', 'PUBLISHED', '2026-01-01 00:00:00+08', 'aaaaaaaa-0000-0000-0000-000000000001', 0),
-    ('aaaaaaaa-8000-0000-0000-000000000002', '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222', '报修流程说明', '报修流程：\n1. 在业主端点击"我的报修"\n2. 点击"新建报修"\n3. 选择房屋、填写问题描述\n4. 提交后会有维修人员联系您\n\n紧急报修请拨打物业电话：010-12345678', '报修', 'PUBLISHED', '2026-01-01 00:00:00+08', 'aaaaaaaa-0000-0000-0000-000000000001', 0),
-    ('aaaaaaaa-8000-0000-0000-000000000003', '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222', '停车费标准', '停车费标准：\n- 月租车位：300元/月\n- 临时停车：首小时免费，之后5元/小时\n- 夜间停车（22:00-06:00）：10元/次\n\n办理月租请到物业办公室', '缴费', 'PUBLISHED', '2026-01-01 00:00:00+08', 'aaaaaaaa-0000-0000-0000-000000000001', 0),
-    ('aaaaaaaa-8000-0000-0000-000000000004', '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222', '物业服务时间', '物业服务时间：\n- 物业办公室：周一至周五 9:00-18:00\n- 维修服务：24小时\n- 客服热线：24小时\n\n节假日安排请关注公告', '服务', 'PUBLISHED', '2026-01-01 00:00:00+08', 'aaaaaaaa-0000-0000-0000-000000000001', 0),
-    ('aaaaaaaa-8000-0000-0000-000000000005', '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222', '小区规章制度', '小区规章制度：\n1. 请保持公共区域整洁\n2. 请勿在楼道堆放杂物\n3. 请勿高空抛物\n4. 请爱护公共设施\n5. 请遵守垃圾分类规定\n\n违反规定将按照物业管理条例处理', '规则', 'PUBLISHED', '2026-01-01 00:00:00+08', 'aaaaaaaa-0000-0000-0000-000000000001', 0);
+    ('aaaaaaaa-8000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222', 'page-demo-fee', 'FAQ', '物业费缴纳方式', '物业费可以通过以下方式缴纳：\n1. 现金缴纳：到物业办公室缴纳\n2. 微信/支付宝：扫描物业提供的二维码\n3. 银行转账：转账到物业指定账户\n\n缴费时间：每月1-15日\n咨询电话：010-12345678', '缴费', 'DRAFT', '2026-01-01 00:00:00+08', 'aaaaaaaa-0000-0000-0000-000000000001', 0),
+    ('aaaaaaaa-8000-0000-0000-000000000002', '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222', 'page-demo-repair', 'SOP', '报修流程说明', '报修流程：\n1. 在业主端点击"我的报修"\n2. 点击"新建报修"\n3. 选择房屋、填写问题描述\n4. 提交后会有维修人员联系您\n\n紧急报修请拨打物业电话：010-12345678', '报修', 'DRAFT', '2026-01-01 00:00:00+08', 'aaaaaaaa-0000-0000-0000-000000000001', 0),
+    ('aaaaaaaa-8000-0000-0000-000000000003', '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222', 'page-demo-parking', 'POLICY', '停车费标准', '停车费标准：\n- 月租车位：300元/月\n- 临时停车：首小时免费，之后5元/小时\n- 夜间停车（22:00-06:00）：10元/次\n\n办理月租请到物业办公室', '缴费', 'DRAFT', '2026-01-01 00:00:00+08', 'aaaaaaaa-0000-0000-0000-000000000001', 0),
+    ('aaaaaaaa-8000-0000-0000-000000000004', '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222', 'page-demo-hours', 'FAQ', '物业服务时间', '物业服务时间：\n- 物业办公室：周一至周五 9:00-18:00\n- 维修服务：24小时\n- 客服热线：24小时\n\n节假日安排请关注公告', '服务', 'DRAFT', '2026-01-01 00:00:00+08', 'aaaaaaaa-0000-0000-0000-000000000001', 0),
+    ('aaaaaaaa-8000-0000-0000-000000000005', '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222', 'page-demo-rules', 'POLICY', '小区规章制度', '小区规章制度：\n1. 请保持公共区域整洁\n2. 请勿在楼道堆放杂物\n3. 请勿高空抛物\n4. 请爱护公共设施\n5. 请遵守垃圾分类规定\n\n违反规定将按照物业管理条例处理', '规则', 'DRAFT', '2026-01-01 00:00:00+08', 'aaaaaaaa-0000-0000-0000-000000000001', 0);
 
+
+-- P018：演示知识页补齐不可变修订版、章节与 OWNER 受众后再发布（V49 起 PUBLISHED 必须有 published_version_id）
+DO $$
+DECLARE
+    r RECORD;
+    v_id UUID;
+BEGIN
+    FOR r IN
+        SELECT id, tenant_id, community_id, title, content, category
+          FROM knowledge_article
+         WHERE id::text LIKE 'aaaaaaaa-8000-%'
+    LOOP
+        v_id := gen_random_uuid();
+        INSERT INTO knowledge_article_version (
+            id, tenant_id, community_id, article_id, version_no, title, summary, aliases,
+            category, content_md, headings_json, content_hash, status, source_kind,
+            created_at, updated_at
+        ) VALUES (
+            v_id, r.tenant_id, r.community_id, r.id, 1, r.title, left(r.content, 120), '{}',
+            r.category, r.content, '[]'::jsonb, md5(r.content), 'PUBLISHED', 'MANUAL',
+            NOW(), NOW()
+        );
+        INSERT INTO knowledge_section (
+            id, tenant_id, community_id, version_id, ordinal, heading, heading_path,
+            anchor, content, char_count, content_hash
+        ) VALUES (
+            gen_random_uuid(), r.tenant_id, r.community_id, v_id, 1, '正文',
+            ARRAY[r.title], 'body', r.content, char_length(r.content), md5(r.content)
+        );
+        INSERT INTO knowledge_article_audience (
+            tenant_id, community_id, article_id, audience, allowed_roles
+        ) VALUES (r.tenant_id, r.community_id, r.id, 'OWNER', NULL);
+        UPDATE knowledge_article
+           SET status = 'PUBLISHED', published_version_id = v_id, updated_at = NOW()
+         WHERE id = r.id;
+    END LOOP;
+END $$;
 -- 完成
 SELECT '演示种子数据插入完成' AS status;

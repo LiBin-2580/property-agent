@@ -407,7 +407,13 @@ public class KnowledgeRevisionRepositoryImpl implements KnowledgeRevisionReposit
                         ON a.tenant_id = v.tenant_id AND a.community_id = v.community_id
                        AND a.id = v.article_id
                      WHERE v.tenant_id = ? AND v.community_id = ? AND v.article_id = ANY(?)
-                       AND (v.status IN ('DRAFT', 'IN_REVIEW') OR v.id = a.published_version_id)
+                       AND (v.status IN ('DRAFT', 'IN_REVIEW') OR v.id = a.published_version_id
+                            OR v.id = (SELECT v2.id FROM knowledge_article_version v2
+                                        WHERE v2.tenant_id = v.tenant_id
+                                          AND v2.community_id = v.community_id
+                                          AND v2.article_id = v.article_id
+                                          AND v2.status IN ('PUBLISHED', 'SUPERSEDED')
+                                        ORDER BY v2.version_no DESC LIMIT 1))
                      ORDER BY v.article_id, v.version_no DESC
                     """);
             ps.setObject(1, tenantId);

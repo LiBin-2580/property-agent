@@ -64,8 +64,33 @@ public class KnowledgeGapRecorder {
         if (reason == null) {
             return;
         }
-        assertAllowed(context, reason);
-        UUID messageId = handoffService.sourceMessageId(context, conversationId);
+        // 缺口记录是辅助观测：入参异常、载荷缺失源消息或 Run 绑定不可用时只记日志，
+        // 绝不让校验异常越过事务代理导致已完成的建单/转人工整体回滚。
+        if (!SUPPORTED_AGENT_TYPE.equals(context.agentType())
+                || (!"NO_MATCH".equals(reason) && !"INSUFFICIENT".equals(reason))) {
+            log.warn("knowledge_gap_request_ignored tenantId={} communityId={} agentRunId={}"
+                            + " agentType={} reason={}",
+                    context.tenantId(), context.communityId(), context.agentRunId(),
+                    context.agentType(), reason);
+            return;
+        }
+        Optional<UUID> resolvedMessageId;
+        try {
+            resolvedMessageId = handoffService.findSourceMessageId(context, conversationId);
+        } catch (RuntimeException failure) {
+            log.warn("knowledge_gap_source_unavailable tenantId={} communityId={} agentRunId={}"
+                            + " conversationId={} error={}",
+                    context.tenantId(), context.communityId(), context.agentRunId(),
+                    conversationId, failure.getMessage());
+            return;
+        }
+        if (resolvedMessageId.isEmpty()) {
+            log.warn("knowledge_gap_source_unavailable tenantId={} communityId={} agentRunId={}"
+                            + " conversationId={}",
+                    context.tenantId(), context.communityId(), context.agentRunId(), conversationId);
+            return;
+        }
+        UUID messageId = resolvedMessageId.get();
         Optional<String> content = agentMessageService.findOwnerMessageContent(
                 context.tenantId(), context.communityId(), conversationId, messageId);
         if (content.isEmpty() || content.get().isBlank()) {

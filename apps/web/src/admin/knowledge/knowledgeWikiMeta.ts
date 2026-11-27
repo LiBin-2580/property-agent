@@ -266,11 +266,11 @@ export function curationErrorText(errorCode: string | null | undefined): string 
 }
 
 export function piiWarningTexts(codes: readonly string[] | null | undefined): string[] {
-  return (codes ?? []).map((code) => PII_WARNING_TEXT[code] ?? code)
+  return (codes ?? []).map((code) => PII_WARNING_TEXT[code] ?? '其他敏感信息')
 }
 
 export function dynamicFactWarningTexts(codes: readonly string[] | null | undefined): string[] {
-  return (codes ?? []).map((code) => DYNAMIC_FACT_WARNING_TEXT[code] ?? code)
+  return (codes ?? []).map((code) => DYNAMIC_FACT_WARNING_TEXT[code] ?? '其他动态事项')
 }
 
 /** 提案可一键批准：待审且无未核验引用（覆写路径单独走审核弹窗）。 */
@@ -282,5 +282,5 @@ export function proposalConflictText(reason: string | null | undefined): string 
   if (!reason) return '该页已有活跃工作草稿，本次提案已跳过，未覆盖人工草稿。'
   if (reason === 'ACTIVE_WORKING_REVISION') return '该页已有活跃工作草稿，本次提案已跳过，未覆盖人工草稿。'
   if (reason === 'SLUG_CONFLICT') return '页面标识已存在，本次提案已跳过，请人工核对。'
-  return `本次提案已跳过（${reason}），未写入任何内容。`
+  return '本次提案已跳过，未写入任何内容。'
 }

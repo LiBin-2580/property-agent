@@ -5,6 +5,7 @@ import {
   createKnowledgeArticle,
   disableKnowledgeArticle,
   getKnowledgeArticle,
+  getKnowledgeWorkingRevision,
   publishKnowledgeArticle,
   updateKnowledgeArticle,
   updateKnowledgeArticleAudiences,
@@ -23,6 +24,13 @@ import { canImportKnowledgeDocuments } from './knowledgeDocumentImport'
 import { useKnowledgeOutboundSettings } from './knowledgeOutboundSettings'
 import { useKnowledgeCuration, type ReviewCitationDraft } from './knowledgeCuration'
 import {
+  canPublishFromList,
+  editorNeedsWorkingRevision,
+  isDefaultNewPageAudience,
+  prepareAudienceSubmission,
+  validateEditorForm,
+} from './knowledgeEditor'
+import {
   AUDIENCE_OPTIONS,
   KNOWLEDGE_AUDIENCE_CONFIRM_NOTICE,
   KNOWLEDGE_CURATION_TEXT_MAX,
@@ -40,7 +48,6 @@ import {
   dynamicFactWarningTexts,
   emptyAudienceDraft,
   formatAliasesInput,
-  isAudienceBroadening,
   newPageAudienceDraft,
   pageTypeLabel,
   parseAliasesInput,
@@ -147,19 +154,38 @@ function openCreate() {
   dialogVisible.value = true
 }
 
-function openEdit(row: KnowledgeArticleResponse) {
+async function openEdit(row: KnowledgeArticleResponse) {
   resetForm()
   editingId.value = row.id
   editingStatus.value = row.status
   editingRevisionStatus.value = row.workingVersionStatus ?? ''
   originalAudiences.value = row.audiences ?? []
-  form.title = row.title
-  form.content = row.content
   form.category = row.category || ''
   form.pageType = row.pageType ?? ''
-  form.summary = row.summary ?? ''
-  form.aliasesText = formatAliasesInput(row.aliases)
   form.audiences = audienceDraftFromRules(row.audiences)
+  if (editorNeedsWorkingRevision(row)) {
+    // 列表 content 是发布投影、summary/aliases 取自已发布修订版；已有 DRAFT 工作草稿时
+    // 必须从真实工作修订版回填，否则再次保存会静默覆盖上一次草稿。
+    try {
+      const revision = requireApiData(await getKnowledgeWorkingRevision({
+        path: { articleId: row.id },
+        throwOnError: false,
+      }), '工作草稿响应为空')
+      form.title = revision.title
+      form.content = revision.contentMd
+      form.summary = revision.summary ?? ''
+      form.category = revision.category ?? ''
+      form.aliasesText = formatAliasesInput(revision.aliases)
+    } catch (err) {
+      ElMessage.error(errorMessage(err, '加载工作草稿失败，请稍后重试'))
+      return
+    }
+  } else {
+    form.title = row.title
+    form.content = row.content
+    form.summary = row.summary ?? ''
+    form.aliasesText = formatAliasesInput(row.aliases)
+  }
   if (row.status === 'PUBLISHED') {
     ElMessage.info('已发布页面：旧发布版本继续对外服务，保存仅生成工作草稿，需重新审核发布后才生效')
   }
@@ -168,25 +194,27 @@ function openEdit(row: KnowledgeArticleResponse) {
 
 function validateForm(): boolean {
   clearFormErrors()
-  const title = form.title.trim()
-  if (!title) formErrors.title = '请输入标题'
-  else if (title.length > 200) formErrors.title = '标题最长 200 字'
-  if (!form.content.trim()) formErrors.content = '请输入内容'
-  if (form.category && form.category.length > 64) formErrors.category = '分类最长 64 字'
-  if (form.summary.length > 300) formErrors.summary = '摘要最长 300 字'
-  if (parseAliasesInput(form.aliasesText).some((alias) => alias.length > 100)) {
-    formErrors.aliases = '单个别名最长 100 字'
-  }
-  if (!audienceRulesFromDraft(form.audiences).length) formErrors.audiences = '请至少选择一个受众'
-  return Object.keys(formErrors).length === 0
+  const result = validateEditorForm({
+    title: form.title,
+    summary: form.summary,
+    content: form.content,
+    category: form.category,
+    aliasesText: form.aliasesText,
+    audiences: form.audiences,
+  })
+  Object.assign(formErrors, result.errors)
+  return result.valid
 }
 
 async function submitForm(): Promise<void> {
   if (submitting.value) return
   if (!validateForm()) return
-  const rules = audienceRulesFromDraft(form.audiences)
-  const broadening = isAudienceBroadening(originalAudiences.value, rules)
-  if (broadening && !sameAudienceRules(confirmedBroadening.value, rules)) {
+  const audience = prepareAudienceSubmission(
+    originalAudiences.value, form.audiences, confirmedBroadening.value,
+  )
+  const rules = audience.rules
+  const broadening = audience.broadened
+  if (audience.requiresConfirmation) {
     audienceConfirmChecked.value = false
     audienceConfirmVisible.value = true
     return
@@ -218,7 +246,7 @@ async function submitForm(): Promise<void> {
       }
       ElMessage.success(editingStatus.value === 'PUBLISHED' ? '已保存为工作草稿，旧发布版本仍对外服务' : '已保存')
     } else {
-      requireApiData(await createKnowledgeArticle({
+      const created = requireApiData(await createKnowledgeArticle({
         body: {
           title: form.title.trim(),
           content: form.content.trim(),
@@ -226,10 +254,21 @@ async function submitForm(): Promise<void> {
           pageType: form.pageType || undefined,
           summary: form.summary.trim() || undefined,
           aliases: parseAliasesInput(form.aliasesText),
-          audiences: rules,
         },
         throwOnError: false,
       }), '创建响应为空')
+      contentSaved = true
+      // 新建默认 STAFF（仅经理）；受众走独立接口，确保 I9 二次确认与差量审计不被创建接口绕过。
+      editingId.value = created.id
+      editingStatus.value = created.status
+      originalAudiences.value = [{ audience: 'STAFF', allowedRoles: null }]
+      if (!isDefaultNewPageAudience(rules)) {
+        requireApiData(await updateKnowledgeArticleAudiences({
+          path: { articleId: created.id },
+          body: { audiences: rules, ...(broadening ? { confirmOwnerExposure: true } : {}) },
+          throwOnError: false,
+        }), '受众更新响应为空')
+      }
       ElMessage.success('知识页已创建（草稿）')
     }
     dialogVisible.value = false
@@ -238,7 +277,7 @@ async function submitForm(): Promise<void> {
   } catch (err) {
     // 内容与受众是两个服务端命令，不承诺原子性：受众失败时如实说明内容已保存
     if (contentSaved) {
-      submitError.value = `内容已保存，但受众更新失败：${errorMessage(err, '请重试')}`
+      submitError.value = `${editingStatus.value ? '知识页已保存' : '知识页已创建'}，但受众更新失败：${errorMessage(err, '请重试')}`
       formErrors.audiences = errorMessage(err, '受众更新失败')
       await load()
     } else {
@@ -406,38 +445,42 @@ async function uploadCurationSource(): Promise<void> {
   }
 }
 
-function outboundBlocked(): boolean {
-  return outboundRequired.value || !outboundSettings.value?.curationOutboundEnabled
-}
-
-function warnOutboundClosed(): void {
-  ElMessage.warning('策展外发开关未开启，请先在「外发安全开关」中开启策展外发')
-  scrollToSafetyPanel()
+function ensureOutboundReady(): boolean {
+  if (outboundState.value === 'loading') {
+    ElMessage.warning('正在加载外发设置，请稍候再试')
+    return false
+  }
+  if (!outboundSettings.value) {
+    ElMessage.error('外发设置加载失败，无法发起编译；请先在「外发安全开关」中重试加载')
+    scrollToSafetyPanel()
+    return false
+  }
+  if (outboundRequired.value || !outboundSettings.value.curationOutboundEnabled) {
+    ElMessage.warning('策展外发开关未开启，请先在「外发安全开关」中开启策展外发')
+    scrollToSafetyPanel()
+    return false
+  }
+  return true
 }
 
 function reportCompileOutcome(outcome: { status: string; message?: string }): void {
   if (outcome.status === 'accepted') {
     ElMessage.success('编译作业已受理，正在生成逐页提案')
   } else if (outcome.status === 'outbound-disabled') {
-    warnOutboundClosed()
+    ElMessage.warning('策展外发开关未开启，请先在「外发安全开关」中开启策展外发')
+    scrollToSafetyPanel()
   } else {
     ElMessage.error(outcome.message ?? '编译作业提交失败，请重试')
   }
 }
 
 async function startTextCompile(): Promise<void> {
-  if (outboundBlocked()) {
-    warnOutboundClosed()
-    return
-  }
+  if (!ensureOutboundReady()) return
   reportCompileOutcome(await compileText(curationText.value))
 }
 
 async function startDocumentCompile(): Promise<void> {
-  if (outboundBlocked()) {
-    warnOutboundClosed()
-    return
-  }
+  if (!ensureOutboundReady()) return
   reportCompileOutcome(await compileImport())
 }
 
@@ -851,8 +894,7 @@ onBeforeUnmount(() => {
                   审核
                 </el-button>
                 <el-button
-                  v-if="row.workingVersionStatus !== 'IN_REVIEW'
-                    && (row.status === 'DRAFT' || row.status === 'DISABLED' || row.workingVersionStatus === 'DRAFT')"
+                  v-if="canPublishFromList(asArticle(row))"
                   size="small"
                   type="success"
                   plain

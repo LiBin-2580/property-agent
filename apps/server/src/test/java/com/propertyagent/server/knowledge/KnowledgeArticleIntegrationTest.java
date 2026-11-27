@@ -303,6 +303,67 @@ class KnowledgeArticleIntegrationTest {
                 .andExpect(status().isBadRequest());
     }
 
+    @Test
+    void createWithOwnerAudienceRequiresExplicitConfirmation() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        String withoutConfirm = "{\"title\":\"业主可见制度\",\"content\":\"正文\","
+                + "\"audiences\":[{\"audience\":\"OWNER\"}]}";
+        MvcResult rejected = mockMvc.perform(post("/api/v1/knowledge/articles").with(withXsrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON).content(withoutConfirm))
+                .andExpect(status().isConflict()).andReturn();
+        assertEquals("OWNER_EXPOSURE_CONFIRMATION_REQUIRED",
+                readJson(rejected).path("code").asText());
+        assertEquals(0L, seedJdbc.queryForObject(
+                "SELECT count(*) FROM knowledge_article WHERE title = '业主可见制度'", Long.class));
+
+        String withConfirm = "{\"title\":\"业主可见制度\",\"content\":\"正文\","
+                + "\"audiences\":[{\"audience\":\"OWNER\"}],\"confirmOwnerExposure\":true}";
+        MvcResult created = mockMvc.perform(post("/api/v1/knowledge/articles").with(withXsrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON).content(withConfirm))
+                .andExpect(status().isCreated()).andReturn();
+        assertEquals(1, readJson(created).path("audiences").size());
+        assertEquals("OWNER", readJson(created).path("audiences").get(0).path("audience").asText());
+    }
+
+    @Test
+    void disabledPageKeepsLastRevisionSummaryAndAliases() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        String body = "{\"title\":\"停用摘要制度\",\"content\":\"正文\","
+                + "\"summary\":\"停用前摘要\",\"aliases\":[\"停用别名\"]}";
+        String articleId = readJson(mockMvc.perform(post("/api/v1/knowledge/articles").with(withXsrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated()).andReturn()).path("id").asText();
+        publish(admin, articleId);
+        disable(admin, articleId);
+
+        // 停用时被拒绝的并发草稿（version_no=2, REJECTED）不得成为 DISABLED 页的摘要来源。
+        seedJdbc.update("""
+                INSERT INTO knowledge_article_version (id, tenant_id, community_id, article_id,
+                    version_no, title, summary, aliases, category, content_md, headings_json,
+                    content_hash, status, source_kind, reject_reason)
+                VALUES (?, ?, ?, ?, 2, '被拒草稿', '被拒草稿摘要', '{}', '隔离', '被拒正文',
+                    '[]'::jsonb, ?, 'REJECTED', 'MANUAL', 'ARTICLE_DISABLED')
+                """, UUID.randomUUID(), UUID.fromString(SEED_TENANT_ID),
+                UUID.fromString(SEED_COMMUNITY_ID), UUID.fromString(articleId), "c".repeat(64));
+
+        JsonNode detail = readJson(mockMvc.perform(get("/api/v1/knowledge/articles/" + articleId)
+                        .with(withXsrf(admin)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("停用前摘要", detail.path("summary").asText());
+        assertEquals("停用别名", detail.path("aliases").get(0).asText());
+
+        JsonNode listed = listArticles(admin, "DISABLED");
+        JsonNode listedItem = null;
+        for (JsonNode item : listed.path("items")) {
+            if (articleId.equals(item.path("id").asText())) {
+                listedItem = item;
+            }
+        }
+        assertNotNull(listedItem);
+        assertEquals("停用前摘要", listedItem.path("summary").asText(),
+                "列表与详情必须使用同一非拒绝修订版摘要来源");
+    }
+
     // ---------- TEST-KB-002：管理搜索 keyword/category/组合/边界（P016-B04 11.b，FR-CS-012/BR-035） ----------
 
     @Test

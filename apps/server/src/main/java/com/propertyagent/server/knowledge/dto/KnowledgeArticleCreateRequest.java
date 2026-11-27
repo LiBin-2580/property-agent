@@ -22,5 +22,10 @@ public record KnowledgeArticleCreateRequest(
                 message = "知识页类型无效") String pageType,
         @Size(max = 300) String summary,
         List<@Size(max = 100) String> aliases,
-        List<@Valid KnowledgeAudienceRuleRequest> audiences) {
+        List<@Valid KnowledgeAudienceRuleRequest> audiences,
+        Boolean confirmOwnerExposure) {
+
+    public boolean ownerExposureConfirmed() {
+        return Boolean.TRUE.equals(confirmOwnerExposure);
+    }
 }

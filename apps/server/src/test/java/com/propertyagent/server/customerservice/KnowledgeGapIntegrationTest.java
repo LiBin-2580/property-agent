@@ -268,6 +268,30 @@ class KnowledgeGapIntegrationTest {
         assertEquals(0L, occurrenceCount());
     }
 
+    @Test
+    void missingSourceMessageIdDoesNotBlockHandoffOrRecordGap() throws Exception {
+        UUID runId = UUID.randomUUID();
+        seed.update("""
+                INSERT INTO agent_run (id, tenant_id, community_id, agent_run_id, agent_type,
+                    status, payload_version, payload, registration_key)
+                VALUES (?, ?, ?, ?, 'CUSTOMER_SERVICE', 'QUEUED', 'agent-run-v1', ?::jsonb, ?)
+                """, UUID.randomUUID(), TENANT_ID, COMMUNITY_ID, runId,
+                "{\"conversationId\":\"" + conversationId + "\"}", "fixture:" + runId);
+
+        String body = "{\"type\":\"CONVERSATION\",\"objectId\":\"" + conversationId
+                + "\",\"summary\":\"转人工\",\"knowledgeGapReason\":\"NO_MATCH\"}";
+        var response = postTool("/internal/agent-tools/create-work-item", body, runId,
+                "gap-missing-message");
+
+        assertEquals(200, response.getStatus(), response.getContentAsString());
+        assertEquals("WORK_ITEM_CREATED", readJson(response).path("outcome").asText(),
+                "辅助缺口观测不得阻断 L3 建单/转人工");
+        assertEquals("WAITING_STAFF", seed.queryForObject(
+                "SELECT status FROM conversation WHERE id = ?", String.class, conversationId));
+        assertEquals(0L, gapCount());
+        assertEquals(0L, occurrenceCount());
+    }
+
     // ---------- 辅助 ----------
 
     private UUID seedOwnerMessage(String content) {

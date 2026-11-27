@@ -21,6 +21,13 @@ import pageSource from '@/admin/knowledge/KnowledgeBasePage.vue?raw'
 import { useKnowledgeOutboundSettings } from '@/admin/knowledge/knowledgeOutboundSettings'
 import { useKnowledgeCuration } from '@/admin/knowledge/knowledgeCuration'
 import {
+  canPublishFromList,
+  editorNeedsWorkingRevision,
+  isDefaultNewPageAudience,
+  prepareAudienceSubmission,
+  validateEditorForm,
+} from '@/admin/knowledge/knowledgeEditor'
+import {
   articleRevisionStatus,
   audienceDraftFromRules,
   audienceRulesFromDraft,
@@ -160,7 +167,7 @@ describe('P018 权限视图与受众安全判定', () => {
       { audience: 'STAFF', allowedRoles: null },
       { audience: 'REPAIR' },
     ])).toEqual(['业主', '员工（客服、财务）', '员工（仅经理）', '维修'])
-    expect(piiWarningTexts(['PHONE_NUMBER', 'UNKNOWN'])).toEqual(['手机号', 'UNKNOWN'])
+    expect(piiWarningTexts(['PHONE_NUMBER', 'UNKNOWN'])).toEqual(['手机号', '其他敏感信息'])
     expect(dynamicFactWarningTexts(['DYNAMIC_BILLING_FACT'])).toEqual(['疑似账单/欠费动态事实'])
   })
 
@@ -217,7 +224,7 @@ describe('外发安全开关（P018 仅 ROLE-001）', () => {
     expect(outbound.settings.value?.version).toBe(4)
   })
 
-  it('409 冲突刷新最新版本并提示重试，不覆盖本次草稿', async () => {
+  it('409 冲突刷新最新版本并提示重试', async () => {
     outboundApi.getKnowledgeOutboundSettings
       .mockResolvedValueOnce({ data: settingsOf({ version: 1 }) })
       .mockResolvedValueOnce({ data: settingsOf({ curationOutboundEnabled: true, version: 2 }) })
@@ -467,6 +474,82 @@ describe('AI 编译作业与逐页审核（P018 Phase 1）', () => {
   })
 })
 
+describe('知识页编辑门禁（Ticket 06 行为）', () => {
+  const owner = { audience: 'OWNER' as const }
+  const staffOnlyManager = { audience: 'STAFF' as const, allowedRoles: null }
+
+  function form(overrides: Partial<Record<string, unknown>> = {}) {
+    return {
+      title: '门禁制度',
+      summary: '',
+      content: '正文',
+      category: '制度',
+      aliasesText: '',
+      audiences: { owner: false, staff: true, repair: false, collection: false, staffRoles: [] },
+      ...overrides,
+    } as never
+  }
+
+  it('字段校验返回就近错误且保留输入', () => {
+    const result = validateEditorForm(form({
+      title: ' ', content: '', summary: 'x'.repeat(301), aliasesText: 'a'.repeat(101),
+      audiences: { owner: false, staff: false, repair: false, collection: false, staffRoles: [] },
+    }))
+    expect(result.valid).toBe(false)
+    expect(result.errors).toMatchObject({
+      title: '请输入标题',
+      content: '请输入内容',
+      summary: '摘要最长 300 字',
+      aliases: '单个别名最长 100 字',
+      audiences: '请至少选择一个受众',
+    })
+    expect(validateEditorForm(form()).valid).toBe(true)
+  })
+
+  it('受众扩大未确认时阻断提交；确认后放行；改动受众后重新要求确认', () => {
+    const before = [staffOnlyManager]
+    const draft = { owner: true, staff: true, repair: false, collection: false, staffRoles: [] }
+    const pending = prepareAudienceSubmission(before, draft as never, null)
+    expect(pending.broadened).toBe(true)
+    expect(pending.requiresConfirmation).toBe(true)
+    expect(pending.rules).toContainEqual({ audience: 'OWNER' })
+
+    const confirmed = prepareAudienceSubmission(before, draft as never, pending.rules)
+    expect(confirmed.broadened).toBe(true)
+    expect(confirmed.requiresConfirmation).toBe(false)
+
+    const changedDraft = { ...draft, collection: true }
+    const changed = prepareAudienceSubmission(before, changedDraft as never, pending.rules)
+    expect(changed.requiresConfirmation).toBe(true) // 确认集变化后重新确认
+    const widenStaff = { ...draft, staffRoles: ['ROLE-002'] }
+    const widened = prepareAudienceSubmission(before, widenStaff as never, pending.rules)
+    expect(widened.broadened).toBe(true)
+    expect(widened.requiresConfirmation).toBe(true)
+  })
+
+  it('仅员工（仅经理）与维修/追缴不触发确认；新建默认受众走安全默认', () => {
+    const nonBroadening = prepareAudienceSubmission([], {
+      owner: false, staff: true, repair: true, collection: false, staffRoles: [],
+    } as never, null)
+    expect(nonBroadening.broadened).toBe(false)
+    expect(nonBroadening.requiresConfirmation).toBe(false)
+    expect(isDefaultNewPageAudience([staffOnlyManager])).toBe(true)
+    expect(isDefaultNewPageAudience([owner])).toBe(false)
+  })
+
+  it('已发布/停用页的 DRAFT 工作草稿必须从工作修订版回填；IN_REVIEW 阻断直发', () => {
+    expect(editorNeedsWorkingRevision({ status: 'PUBLISHED', workingVersionStatus: 'DRAFT' })).toBe(true)
+    expect(editorNeedsWorkingRevision({ status: 'DISABLED', workingVersionStatus: 'DRAFT' })).toBe(true)
+    expect(editorNeedsWorkingRevision({ status: 'DRAFT', workingVersionStatus: 'DRAFT' })).toBe(false)
+    expect(editorNeedsWorkingRevision({ status: 'PUBLISHED', workingVersionStatus: null })).toBe(false)
+
+    expect(canPublishFromList({ status: 'DRAFT', workingVersionStatus: 'DRAFT' })).toBe(true)
+    expect(canPublishFromList({ status: 'PUBLISHED', workingVersionStatus: 'DRAFT' })).toBe(true)
+    expect(canPublishFromList({ status: 'DISABLED', workingVersionStatus: null })).toBe(true)
+    expect(canPublishFromList({ status: 'PUBLISHED', workingVersionStatus: 'IN_REVIEW' })).toBe(false)
+  })
+})
+
 describe('PAGE-KB-001 Phase 1 页面对接契约', () => {
   it('ROLE-002/003 不渲染写入口、外发设置与待审区', () => {
     expect(pageSource).toContain('canImportKnowledgeDocuments(auth.user?.roles ?? [])')
@@ -478,11 +561,12 @@ describe('PAGE-KB-001 Phase 1 页面对接契约', () => {
   })
 
   it('受众扩大必须勾选确认后才提交，并显式确认业主可见', () => {
-    expect(pageSource).toContain('isAudienceBroadening(originalAudiences.value, rules)')
+    expect(pageSource).toContain('prepareAudienceSubmission(')
     expect(pageSource).toContain('audienceConfirmVisible.value = true')
     expect(pageSource).toContain('KNOWLEDGE_AUDIENCE_CONFIRM_NOTICE')
     expect(pageSource).toContain('confirmOwnerExposure: true')
-    expect(pageSource).toContain('sameAudienceRules(confirmedBroadening.value, rules)')
+    expect(pageSource).toContain('const broadening = audience.broadened')
+    expect(pageSource).toContain('confirmedBroadening.value')
     expect(pageSource).toMatch(/audienceConfirmChecked[\s\S]*确认并保存/)
   })
 

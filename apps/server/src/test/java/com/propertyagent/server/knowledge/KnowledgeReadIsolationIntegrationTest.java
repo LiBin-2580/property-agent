@@ -34,6 +34,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -185,6 +186,33 @@ class KnowledgeReadIsolationIntegrationTest {
         assertEquals(Set.of(disabledPage.toString()), itemIds(disabled));
     }
 
+    @Test
+    void nonManagerNeverSeesWorkingRevisionMetadata() throws Exception {
+        UUID workingVersionId = seedWorkingDraft(ownerPage, "隔离-业主通用说明（草稿）");
+
+        Auth reader = authenticate(OWNER_ROLE_USERNAME);
+        JsonNode readerList = list(reader, null);
+        JsonNode readerItem = null;
+        for (JsonNode item : readerList.path("items")) {
+            if (ownerPage.toString().equals(item.path("id").asText())) {
+                readerItem = item;
+            }
+        }
+        assertNotNull(readerItem);
+        assertTrue(readerItem.path("workingVersionId").isNull(),
+                "ROLE-002 列表不得下发工作修订版 ID");
+        assertTrue(readerItem.path("workingVersionStatus").isNull(),
+                "ROLE-002 列表不得下发改稿状态");
+        JsonNode readerDetail = readJson(detail(reader, ownerPage).andExpect(status().isOk()).andReturn());
+        assertTrue(readerDetail.path("workingVersionId").isNull());
+        assertTrue(readerDetail.path("workingVersionStatus").isNull());
+
+        Auth manager = authenticate(MANAGER_USERNAME);
+        JsonNode managerDetail = readJson(detail(manager, ownerPage).andExpect(status().isOk()).andReturn());
+        assertEquals(workingVersionId.toString(), managerDetail.path("workingVersionId").asText());
+        assertEquals("DRAFT", managerDetail.path("workingVersionStatus").asText());
+    }
+
     // ---------- 详情可见性 ----------
 
     @Test
@@ -300,6 +328,21 @@ class KnowledgeReadIsolationIntegrationTest {
                     articleStatus, tenant, community, articleId);
         }
         return articleId;
+    }
+
+    private UUID seedWorkingDraft(UUID articleId, String title) {
+        UUID tenant = UUID.fromString(SEED_TENANT_ID);
+        UUID community = UUID.fromString(SEED_COMMUNITY_ID);
+        UUID versionId = UUID.randomUUID();
+        seedJdbc.update(
+                "INSERT INTO knowledge_article_version (id, tenant_id, community_id, article_id,"
+                        + " version_no, title, summary, aliases, category, content_md, headings_json,"
+                        + " content_hash, status, source_kind)"
+                        + " VALUES (?, ?, ?, ?, 2, ?, NULL, '{}', '隔离', ?, '[]'::jsonb, ?, 'DRAFT', 'MANUAL')",
+                versionId, tenant, community, articleId, title, title + "草稿正文", "b".repeat(64));
+        seedJdbc.update("UPDATE knowledge_article SET updated_at = NOW()"
+                + " WHERE tenant_id = ? AND community_id = ? AND id = ?", tenant, community, articleId);
+        return versionId;
     }
 
     private String hash(String password) {
