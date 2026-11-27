@@ -1,19 +1,19 @@
 ---
 title: P018 LLM Wiki 知识库与多 Agent 检索改造
-status: Active
+status: Archived
 version: 1.0.0
 owner: 李彬
 reviewers:
   - 独立只读 Spec Review（docs/reviews/P018/design-review.md，差量复审 PASS）
 created_at: 2026-11-25
-last_updated: 2026-11-26
+last_updated: 2026-11-27
 plan_id: P018
 governing_document: docs/PLANS.md
 related_documents:
   - docs/decisions/ADR-024-llm-native-wiki-two-step-retrieval.md
   - docs/decisions/ADR-025-llm-wiki-curation-draft-only-and-immutable-revisions.md
   - docs/reviews/P018/design-review.md
-  - docs/plans/active/P017-T10-ops-dashboard-knowledge-spec.md
+  - docs/plans/completed/P017-T10-ops-dashboard-knowledge-spec.md
   - docs/02-v1-prd.md
   - docs/03-product-design.md
   - docs/04-domain-model.md
@@ -22,7 +22,9 @@ related_documents:
   - docs/07-ai-agent-spec.md
   - docs/08-quality-spec.md
   - docs/traceability-matrix.md
----
+---> **归档记录（2026-11-27）**：本计划对应交付已完成，经负责人确认收口并归档；最终状态、验证证据与遗留项以 [docs/CURRENT.md](../../CURRENT.md)、关联 `docs/reviews/` 材料和 Git 历史为准，不再作为活跃计划维护。
+
+
 
 # P018 LLM Wiki 知识库与多 Agent 检索改造
 

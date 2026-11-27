@@ -11,7 +11,7 @@ reviewers:
 supersedes: null
 superseded_by: null
 related_documents:
-  - docs/plans/active/P018-llm-wiki-knowledge-spec.md
+  - docs/plans/completed/P018-llm-wiki-knowledge-spec.md
   - docs/reviews/P018/design-review.md
   - docs/decisions/ADR-002-agent-risk-levels.md
   - docs/decisions/ADR-009-postgresql-multitenancy.md

@@ -1,13 +1,15 @@
 ---
 title: P017 T04.1 三期实施计划
-status: Active
+status: Archived
 version: 1.0.0
-last_updated: 2026-11-23
+last_updated: 2026-11-27
 related_documents:
-  - docs/plans/active/P017-T04.1-chat-optimization-spec.md
+  - docs/plans/completed/P017-T04.1-chat-optimization-spec.md
   - docs/06-api-contract.yaml
   - docs/08-quality-spec.md
----
+---> **归档记录（2026-11-27）**：本计划对应交付已完成，经负责人确认收口并归档；最终状态、验证证据与遗留项以 [docs/CURRENT.md](../../CURRENT.md)、关联 `docs/reviews/` 材料和 Git 历史为准，不再作为活跃计划维护。
+
+
 
 # P017 T04.1 三期实施计划
 

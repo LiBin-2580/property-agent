@@ -5,7 +5,7 @@
 | 任务 ID | P018 Phase 2（`P018-P2-T01`～`T05`） |
 | 验收负责人 | 李彬 |
 | 验收状态 | **PASS（2026-11-27 负责人确认验收通过）** |
-| 关联规格 | [P018-phase2-workbench-spec.md](../../plans/active/P018-phase2-workbench-spec.md) |
+| 关联规格 | [P018-phase2-workbench-spec.md](../../plans/completed/P018-phase2-workbench-spec.md) |
 | 自动化前提 | Java/Python/Web/Playwright E2E 自动化验证已通过，见 [implementation-review.md](./implementation-review.md) 与 `docs/CURRENT.md` |
 
 ## 一、本地启动方式与访问地址

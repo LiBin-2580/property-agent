@@ -11,7 +11,7 @@ supersedes: null
 superseded_by: null
 related_documents:
   - docs/06-api-contract.yaml
-  - docs/plans/active/P008-m7-collection-and-disputes.md
+  - docs/plans/completed/P008-m7-collection-and-disputes.md
   - docs/05-system-design.md
 ---
 

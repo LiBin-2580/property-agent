@@ -1,6 +1,6 @@
 ---
 title: P018 Phase 2 管理端完整 Wiki 工作台规格与实施计划
-status: Active
+status: Archived
 version: 1.0.2
 owner: 李彬
 reviewers:
@@ -10,7 +10,7 @@ last_updated: 2026-11-27
 plan_id: P018-P2
 governing_document: docs/PLANS.md
 related_documents:
-  - docs/plans/active/P018-llm-wiki-knowledge-spec.md
+  - docs/plans/completed/P018-llm-wiki-knowledge-spec.md
   - docs/decisions/ADR-024-llm-native-wiki-two-step-retrieval.md
   - docs/decisions/ADR-025-llm-wiki-curation-draft-only-and-immutable-revisions.md
   - docs/decisions/ADR-005-no-redis-v1.md
@@ -19,7 +19,9 @@ related_documents:
   - docs/06-api-contract.yaml
   - docs/08-quality-spec.md
   - docs/00-index.md
----
+---> **归档记录（2026-11-27）**：本计划对应交付已完成，经负责人确认收口并归档；最终状态、验证证据与遗留项以 [docs/CURRENT.md](../../CURRENT.md)、关联 `docs/reviews/` 材料和 Git 历史为准，不再作为活跃计划维护。
+
+
 
 # P018 Phase 2 管理端完整 Wiki 工作台规格与实施计划
 

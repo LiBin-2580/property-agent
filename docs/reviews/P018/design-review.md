@@ -6,7 +6,7 @@ review_type: independent-spec-review
 date: 2026-11-26
 reviewer: 独立只读 Spec Review 子 Agent（fresh context）
 targets:
-  - docs/plans/active/P018-llm-wiki-knowledge-spec.md
+  - docs/plans/completed/P018-llm-wiki-knowledge-spec.md
   - docs/decisions/ADR-024-llm-native-wiki-two-step-retrieval.md
   - docs/decisions/ADR-025-llm-wiki-curation-draft-only-and-immutable-revisions.md
 ---

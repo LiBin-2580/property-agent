@@ -1,24 +1,26 @@
 ---
 title: P017-T09 财务只读明细工具（账单/欠费/收费标准）（P3）
-status: Active
+status: Archived
 version: 0.2.0
 owner: 李彬
 reviewers:
   - 2026-11-25 最终差量独立 Review PASS（Blocking 0 / Major 0）；Minor 已处置；负责人验收待完成
 created_at: 2026-11-25
-last_updated: 2026-11-25
+last_updated: 2026-11-27
 plan_id: P017-T09
 governing_document: docs/PLANS.md
 related_documents:
-  - docs/plans/active/P017-T05-ops-readonly-query-spec.md
-  - docs/plans/active/P017-T07-role-aware-chat-ui-spec.md
+  - docs/plans/completed/P017-T05-ops-readonly-query-spec.md
+  - docs/plans/completed/P017-T07-role-aware-chat-ui-spec.md
   - docs/02-v1-prd.md
   - docs/04-domain-model.md
   - docs/05-system-design.md
   - docs/06-api-contract.yaml
   - docs/07-ai-agent-spec.md
   - docs/08-quality-spec.md
----
+---> **归档记录（2026-11-27）**：本计划对应交付已完成，经负责人确认收口并归档；最终状态、验证证据与遗留项以 [docs/CURRENT.md](../../CURRENT.md)、关联 `docs/reviews/` 材料和 Git 历史为准，不再作为活跃计划维护。
+
+
 
 # P017-T09 财务只读明细工具（账单/欠费/收费标准）（P3）
 
