@@ -26,6 +26,7 @@
     "verify": "node scripts/verify.mjs",
     "verify:security": "node scripts/verify.mjs --security",
     "test:e2e": "npx playwright test",
+    "test:e2e:isolated": "node scripts/run-e2e-isolated.mjs",
     "test:e2e:ui": "npx playwright test --ui"
   },
   "devDependencies": {
