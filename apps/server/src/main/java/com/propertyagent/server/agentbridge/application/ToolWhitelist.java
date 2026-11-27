@@ -42,10 +42,12 @@ public class ToolWhitelist {
         register(new ToolSpec("create-work-item", "L3", true,
                 Set.of("CUSTOMER_SERVICE", "WORK_ORDER", "COLLECTION")));
 
-        // P018 客服受控两步式 LLM Wiki 导航（ADR-024）：显式仅限 CUSTOMER_SERVICE，
+        // P018 LLM Wiki 导航（ADR-024）：Phase 1 客服，Phase 3 扩展维修/追缴（按 agentType 推导受众与预算），
         // 旧 knowledge-search 已下线以关闭跨受众旁路。
-        register(new ToolSpec("wiki-index", "L1", false, Set.of("CUSTOMER_SERVICE")));
-        register(new ToolSpec("wiki-read-pages", "L1", false, Set.of("CUSTOMER_SERVICE")));
+        register(new ToolSpec("wiki-index", "L1", false,
+                Set.of("CUSTOMER_SERVICE", "WORK_ORDER", "COLLECTION")));
+        register(new ToolSpec("wiki-read-pages", "L1", false,
+                Set.of("CUSTOMER_SERVICE", "WORK_ORDER", "COLLECTION")));
 
         // M5 注册维修 Agent 工具（Agent Spec §11 AGENT-002，仅 WORK_ORDER 类型）
         register(new ToolSpec("query-work-order-context", "L1", false, Set.of("WORK_ORDER")));

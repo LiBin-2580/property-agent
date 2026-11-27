@@ -49,6 +49,7 @@ from model_gateway.readiness import (
 )
 from model_gateway.settings import ModelGatewaySettings
 from runtime.knowledge_curation import router as knowledge_curation_router
+from runtime.knowledge_sandbox import router as knowledge_sandbox_router
 from runtime.routes import router as runtime_router
 from runtime.service import RuntimeService
 from runtime.staff_dispatch_advice import router as staff_advice_router
@@ -364,6 +365,9 @@ def create_app(auth_verifier: ServiceAuthVerifier | None = None) -> FastAPI:
     app.include_router(runtime_router, dependencies=[Depends(require_service_auth(verifier))])
     app.include_router(
         knowledge_curation_router, dependencies=[Depends(require_service_auth(verifier))]
+    )
+    app.include_router(
+        knowledge_sandbox_router, dependencies=[Depends(require_service_auth(verifier))]
     )
     app.include_router(staff_check_router, dependencies=[Depends(require_service_auth(verifier))])
     app.include_router(staff_advice_router, dependencies=[Depends(require_service_auth(verifier))])

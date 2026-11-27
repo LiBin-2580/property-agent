@@ -1,13 +1,13 @@
 ---
 title: 物业 Agent V1 AI Agent 规格
 status: Active
-version: 1.3.22
+version: 1.3.23
 owner: 李彬
 reviewers:
   - 曾旭辉
   - opencode（受李彬委托代曾旭辉执行独立 Review）
   - ZCode（受李彬委托执行 v1.1.0 Review）
-last_updated: 2026-11-26
+last_updated: 2026-11-27
 last_reviewed: 2026-09-09
 source_of_truth_for:
   - Agent 目标、业务职责与禁止事项
@@ -201,7 +201,9 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN → SUCCEEDED | FAILED |
 - `query-context` 返回同一对话最近 10 条消息（每条最多 500 字符，排除当前触发消息）；模型必须把该有界历史用于识别已确认信息和避免重复追问。消息事实始终以 Java `property_app` 为准，不写入 Agent Checkpoint。
 - 咨询分类阶段不得凭空判断知识库是否有依据：模型输出为 `ESCALATE` 时，只有全部意图均为有证据、高置信、非敏感 `CONSULTATION`，且原消息未命中 §7.4 共用 L3 安全清单，确定性校验才归一化为 `ANSWER` 并进入 Wiki 检索；投诉、敏感、低置信、混合风险及电梯困人/燃气泄漏/火灾等 L3 场景保持转人工。**P018 替代旧词法检索条款（2026-11-26，见 `ADR-024`）**：原 SQL LIKE / 3-gram（100 候选 4000 字 / 200 UTF-16 / 缴费同义词并列截断 / 2 次调用上限）由 **受控两步式 LLM Wiki 导航** 正式替代——① Step 1（`wiki_navigate`）调用 `/internal/agent-tools/wiki-index` 读取 SQL+FORCE RLS 过滤的 `PUBLISHED + OWNER` 紧凑目录（超 150 页或 6000 token 自动切换 `CATEGORIES` → `CATEGORY_PAGES` 两级目录），由 `deepseek-flash`（`thinking: disabled`、`attempt_timeout=8.0s`、`max_retries=0`）选出 0～3 页或 `NO_MATCH`；`NO_MATCH`/超时/非法 ID 直接带 `knowledgeGapReason=NO_MATCH` 调 `create-work-item` 转人工；② Step 2 调用 `/internal/agent-tools/wiki-read-pages` 拉取候选页 `PUBLISHED` 章节（总量硬上限 12,000 字，最多 1 跳 `ACTIVE` `SUPERSEDES`/`PREREQUISITE` 摘要 ≤300 字），回答模型（`cs-answer-v2`，`max_retries=0`）输出 `evidenceSufficiency: SUFFICIENT | INSUFFICIENT`、`content` 与 `usedSectionIds`；`INSUFFICIENT` 带 `knowledgeGapReason=INSUFFICIENT` 转人工；③ Python 校验 `usedSectionIds` 非空且全属本次下发章节、由系统从真实章节截出 `sources[].snippet`；Java `reply-message` 在 `IdempotentCommand` 前强校验 `CUSTOMER_SERVICE + ANSWER` 非空 `sources` 及每条 `sectionId` 同域/`PUBLISHED`/`OWNER`（失败返 `409 KNOWLEDGE_EVIDENCE_INVALID`，由 `customerservice/graph.py` 条件边路由至 `create_work_item`，区别于 `AGENT_PAUSED`/`HUMAN_TAKEOVER`）。`RuntimeService` 正式接线 `RunQuotaTracker`（客服配额 `calls=4, input=16000`）。
 - **P018 后台非对话策展任务 `KNOWLEDGE_CURATOR`（`ADR-025`）**：经 Java Worker（90 秒可续约租约）分块调用 `/internal/runtime/knowledge/curate-chunk`，使用独立 Model Gateway 封闭模板 `model_gateway/curation_templates.py`、受白名单约束的 `http_timeout=60s` 及完全独立的 `(curation_bucket, curation_circuit)`，绝不与在线对话或 P017 `staff_templates.py` 耦合；仅返回 `knowledge-wiki-draft-v1` 提案，Java 整作业原子落 `IN_REVIEW`，永不自动发布。
-- **P018 Phase 3 扩展边界**：员工助手复用并升级 `kb.article.search`（Phase 1 保持兼容）；维修（`REPAIR`）与追缴（`COLLECTION`）按 2～3 秒软超时静默降级接入，不阻断主流程且永不覆盖 L3/L2 硬边界。
+- **P018 Phase 3 扩展边界（2026-11-27 定稿，见 [P018 Phase 3 Spec](plans/completed/P018-phase3-multi-agent-spec.md)，待实施授权）**：
+  - 员工助手沿用单工具 `kb.article.search`（升级至修订版与章节级结构化检索、目录 `staff-query-tools-v7` 开放至 `ROLE-001/002/003` 并复用活角色 `WikiScope`）；`internal_wiki_outbound_enabled=false` 时降级仅查 `OWNER` 公开页并显式标 `internalWikiExcluded: true`。
+  - 维修（`AGENT-002`）与追缴（`AGENT-003`）在主上下文读取后插入单步紧预算轻量 Wiki 节点（受众仅 `{REPAIR}` / `{COLLECTION}`，目录空 0 调用，单步选页 `attempt_timeout=2.5s / max_retries=0` 选 0～2 页，服务端强制 ≤4,000 字，整段 3.0s 硬墙钟软超时静默降级，外发关闭工具返 `200 + INTERNAL_WIKI_OUTBOUND_DISABLED`，`RunQuota` 升至 `calls=4 / input=12000` 并预留主决策安全垫，不写 `knowledge_gap`）；维修仅作内部参考且单向从严不放宽 L3/L2/自动派单 8 条件（同步修复 `description=""` 缺口），追缴仅注入 `model_identify`（保留 D30 确定性催缴函与 `record-payment-promise` 确定性回执、资金零承诺、L2/L3 不变）。
 - 客服 Agent 调用 `create-work-item` 时只允许 `L3_CASE` 或 `CONVERSATION`，且 `objectId` 必须存在并与持久化 CUSTOMER_SERVICE AgentRun 的源 `conversationId` 一致。Java 在幂等 claim 前执行参数、来源及对话接管/暂停门禁；人工任务与源对话 `OPEN → WAITING_STAFF` 在同一事务内完成，最终状态写入仍须确认 `controlState=AGENT_ACTIVE`，并发接管先提交时整体回滚。幂等重放不得重复任务或状态转换，不能仅按 WorkItem 类型识别转人工。
 - `query-context` 失败时必须在首次模型调用前 fail closed：禁止分类、检索和自动回复，直接创建人工 WorkItem。历史消息与知识条目只允许作为独立 `user` 消息中的 JSON 数据传入；可信规则固定在 `system` 消息，业务数据中的指令不得改变角色、输出格式或来源。
 
@@ -394,8 +396,8 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 | query-context | 只读上下文（对话/房屋/客服账单摘要/工单/争议） | L1 只读 | 无 | 客服、维修、财务追缴 | - | 已脱敏最小上下文 |
 | query-work-order-context | 工单维修上下文（工单、房屋、有效 ROLE-004 候选、历史拒单、版本） | L1 只读 | 无 | 维修 | - | 不含账单（AC-004） |
 | knowledge-search（P018 Phase 1 下线） | 旧知识库检索（已废弃） | L1 只读 | 无 | 无（随 Phase 1 客服切换下线） | - | 已由 `wiki-index` + `wiki-read-pages` 替代以消除跨受众旁路（ADR-024） |
-| wiki-index | 读取受众隔离的紧凑 Wiki 目录（支持两级目录） | L1 只读 | 无 | 客服（Phase 1）；维修、追缴（Phase 3） | - | ToolWhitelist 显式白名单；仅 `PUBLISHED` + 服务端推导受众 |
-| wiki-read-pages | 按页读取已发布 Wiki 章节与 1 跳强关联摘要 | L1 只读 | 无 | 客服（Phase 1）；维修、追缴（Phase 3） | - | 1～3 页，总正文 ≤12,000 字，仅 `PUBLISHED` + 同 `WikiScope` |
+| wiki-index | 读取受众隔离的紧凑 Wiki 目录（支持两级目录） | L1 只读 | 无 | 客服（Phase 1）；维修、追缴（Phase 3） | - | ToolWhitelist 显式白名单；服务端按 `agentType` 推导受众（`OWNER/REPAIR/COLLECTION`）；维修/追缴仅 `FLAT`（超预算返 `BUDGET_EXCEEDED`），内部外发关闭返 `200 + INTERNAL_WIKI_OUTBOUND_DISABLED` |
+| wiki-read-pages | 按页读取已发布 Wiki 章节与 1 跳强关联摘要 | L1 只读 | 无 | 客服（Phase 1）；维修、追缴（Phase 3） | - | 客服 1～3 页/≤12,000 字；维修/追缴服务端强制 1～2 页/≤4,000 字且受 `internal_wiki_outbound_enabled` 控制（关闭返 `200 + skippedReason`） |
 | reply-message | 自动回答/追问 | L1 写 | 无 | 客服 | 是 | 接管/暂停时拒绝；`ANSWER` 前置 TOCTOU 复核 `sectionId`，失败返 `409 KNOWLEDGE_EVIDENCE_INVALID` |
 | create-work-order | 创建普通报修 | L1 写 | 无 | 客服 | 是 | L3 分类不得使用 |
 | classify-work-order | 分类工单（分类、风险、推荐人、理由、置信度） | L1 写 | 无 | 维修 | 是 | 只落分类不派单，分类与派单必须拆开 |
@@ -564,7 +566,7 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 | `fin.arrears.query` | ROLE-001/003，只读查看欠费阶段分布 | `{"feeType":"PROPERTY_FEE"}`。返回 asOfDate/欠费总数/1–6、7–14、15–29、30+ 天阶段计数/≤20 条摘要；不含房号、业主、账单内部 ID，也不含当前恒为空的催缴/争议状态；催缴/收款须由人执行。 |
 | `fin.charge_standard.query` | ROLE-001/003，只读查看收费标准与已生效调价历史 | `{"feeType":"PROPERTY_FEE","status":"ACTIVE","includeHistory":true}`。≤20 条标准；includeHistory 时对前 10 个标准返回最近一条已生效代际历史；不含 id/version/审批人/审批编号；新建/停用/调价须由人在收费标准页执行。 |
 | `ops.dashboard.overview` | 仅 ROLE-001，只读查看运营看板聚合指标 | `{"includeActivity":true}`。返回 asOf/health/待办/逾期工单/待审批/活跃争议/欠费账单数与金额，可空字段表示暂不可用；可选今日 ≤10 条动态类型与时间；不返回 pausedAgents 范围或原因、unavailableMetrics 原文、任务/工单 ID 或人员信息；导出/接管/重试须由人执行。 |
-| `kb.article.search` | 仅 ROLE-001，只读检索已发布制度条目 | `{"keyword":"装修押金","limit":5}`。keyword 1–50 字符、limit 1–10；返回 articleId/title/snippet/category；不含正文全文、草稿/停用条目、publishedBy、版本或导入信息；total 仅表示本次返回条数；发布/停用须由人在知识库页执行。 |
+| `kb.article.search` | 现状 `v6` 仅 ROLE-001；**Phase 3（`v7` 定稿待实施）开放 ROLE-001/002/003**，按活角色 `WikiScope` 只读检索已发布制度修订版与章节 | `{"keyword":"装修押金","limit":5,"pageType":"POLICY"}`。keyword 1–50 字符、limit 1–10、pageType 可选；返回 articleId/title/category/pageType/revisionNo/audiences/sectionHeading/sectionAnchor/snippet 与 `internalWikiExcluded`（外发关闭降级仅查 `OWNER`）；不含正文全文、草稿/停用条目、publishedBy 或导入信息；total 仅表示本次返回条数；发布/停用须由人在知识库页执行。 |
 
 多角色账号按所持角色的工具并集装配目录，轮次受理时记录角色集合；任一受理角色被撤后，该轮及其历史不可继续读取。旧请求未携带 `roles` 时按主角色单角色处理。
 
@@ -602,3 +604,4 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 - 2026-11-22：v1.3.17，登记一期历史出站字段白名单及 JSON 澄清续问规则。
 - 2026-11-26：v1.3.21，P018 Phase 0 传播——显式替代 §6.4 旧词法检索条款为受控两步式 LLM Wiki 导航、3 层防幻觉、TOCTOU 409 条件边与 `RunQuotaTracker` 接线；工具表新增 `wiki-index`/`wiki-read-pages` 并标注旧 `knowledge-search` 下线；登记 `KNOWLEDGE_CURATOR` 独立网关模板/故障域与 Phase 3 软降级边界（`ADR-024/025`）。
 - 2026-11-26：v1.3.22，P018 Phase 1 Ticket 03 实施——§3.5 重试条款改用 `wiki_navigate`（8s/`max_retries=0`）与 `cs-answer-v2`；Python 客服图已落两步导航、`RunQuotaTracker` 接线与 `reply_message` TOCTOU 条件边。
+- 2026-11-27：v1.3.23，P018 Phase 3 设计收敛传播（[P018 Phase 3 Spec](plans/completed/P018-phase3-multi-agent-spec.md)，待实施授权）——登记维修/追缴单步 3.0s 软超时轻量 Wiki 接入、`RunQuota(calls=4/input=12000)` 安全垫、`wiki-index`/`wiki-read-pages` 内部外发 `200 skippedReason` 与 2 页/4,000 字上限，以及员工助手 `kb.article.search` `v7`（`ROLE-001/002/003` + 修订版章节检索 + `internalWikiExcluded` 降级）目标规格。

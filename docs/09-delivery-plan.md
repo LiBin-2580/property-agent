@@ -497,7 +497,7 @@ M2（房屋/责任人绑定）、M3（客服账单摘要字段）。
 
 ### M7 智能追缴与争议
 
-> **State: M7-0~M7-7 实现完成，M7-8 进行中（2026-08-31）**——collection 模块全量实现（Migration V21/V22、每日扫描、缴费承诺、服务争议、审批执行器、财务追缴 Agent Subgraph），Phase 3-6b 修复全部完成（33 个提交），Java 338/338、Python 88/88 全绿。M7-8（验收文档与前端页面）待完成。详见 `docs/plans/active/P008-m7-collection-and-disputes.md`。
+> **State: M7-0~M7-7 实现完成，M7-8 进行中（2026-08-31）**——collection 模块全量实现（Migration V21/V22、每日扫描、缴费承诺、服务争议、审批执行器、财务追缴 Agent Subgraph），Phase 3-6b 修复全部完成（33 个提交），Java 338/338、Python 88/88 全绿。M7-8（验收文档与前端页面）待完成。详见 `docs/plans/completed/P008-m7-collection-and-disputes.md`。
 
 #### 业务目标
 

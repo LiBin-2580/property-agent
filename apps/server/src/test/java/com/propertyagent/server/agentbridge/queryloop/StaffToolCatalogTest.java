@@ -46,10 +46,14 @@ class StaffToolCatalogTest {
                         StaffToolCatalog.ARREARS,
                         StaffToolCatalog.CHARGE_STANDARD,
                         StaffToolCatalog.TASKS,
-                        StaffToolCatalog.APPROVAL),
+                        StaffToolCatalog.APPROVAL,
+                        StaffToolCatalog.KNOWLEDGE),
                 c.toolIds("ROLE-003"));
         assertEquals(
-                List.of(StaffToolCatalog.WORK_ORDER, StaffToolCatalog.CONVERSATION),
+                List.of(
+                        StaffToolCatalog.KNOWLEDGE,
+                        StaffToolCatalog.WORK_ORDER,
+                        StaffToolCatalog.CONVERSATION),
                 c.toolIds("ROLE-002"));
         assertEquals(
                 List.of(
@@ -60,6 +64,7 @@ class StaffToolCatalogTest {
                         StaffToolCatalog.CHARGE_STANDARD,
                         StaffToolCatalog.TASKS,
                         StaffToolCatalog.APPROVAL,
+                        StaffToolCatalog.KNOWLEDGE,
                         StaffToolCatalog.WORK_ORDER,
                         StaffToolCatalog.CONVERSATION),
                 c.toolIds(List.of("ROLE-003", "ROLE-002")));
@@ -101,7 +106,7 @@ class StaffToolCatalogTest {
     void v4CatalogueRegistersOpsAndStaffReadToolsAndRejectsWrongRolesOrArguments() throws Exception {
         var c = new StaffToolCatalog("");
         assertTrue(c.available());
-        assertEquals("staff-query-tools-v6", c.version());
+        assertEquals("staff-query-tools-v7", c.version());
         assertTrue(c.permits("ROLE-001", StaffToolCatalog.AUDIT));
         assertTrue(c.permits("ROLE-001", StaffToolCatalog.APPROVAL));
         assertTrue(c.permits("ROLE-001", StaffToolCatalog.AUDIT_EXCEPTION));
@@ -116,15 +121,21 @@ class StaffToolCatalogTest {
         assertTrue(c.permits("ROLE-003", StaffToolCatalog.BILLS));
         assertTrue(c.permits("ROLE-003", StaffToolCatalog.ARREARS));
         assertTrue(c.permits("ROLE-003", StaffToolCatalog.CHARGE_STANDARD));
+        assertTrue(c.permits("ROLE-003", StaffToolCatalog.KNOWLEDGE));
         assertFalse(c.permits("ROLE-003", StaffToolCatalog.AUDIT));
         assertFalse(c.permits("ROLE-003", StaffToolCatalog.AUDIT_EXCEPTION));
         assertFalse(c.permits("ROLE-003", StaffToolCatalog.DASHBOARD));
-        assertFalse(c.permits("ROLE-003", StaffToolCatalog.KNOWLEDGE));
         assertFalse(c.permits("ROLE-003", StaffToolCatalog.WORK_ORDER));
         assertFalse(c.permits("ROLE-003", StaffToolCatalog.CONVERSATION));
         assertFalse(c.permits("ROLE-002", StaffToolCatalog.AUDIT));
         assertFalse(c.permits("ROLE-002", StaffToolCatalog.BILLS));
-        assertFalse(c.permits("ROLE-002", StaffToolCatalog.KNOWLEDGE));
+        assertTrue(c.permits("ROLE-002", StaffToolCatalog.KNOWLEDGE));
+        c.validate("ROLE-002", StaffToolCatalog.KNOWLEDGE,
+                json.readTree("{\"keyword\":\"装修\",\"limit\":5,\"pageType\":\"POLICY\"}"));
+        assertThrows(BusinessException.class, () -> c.validate(
+                "ROLE-002", StaffToolCatalog.KNOWLEDGE,
+                json.readTree("{\"keyword\":\"装修\",\"pageType\":\"UNKNOWN\"}")));
+        assertTrue(c.readableDigests().contains(StaffToolCatalog.V6_DIGEST));
         assertTrue(c.readableDigests().contains(StaffToolCatalog.V5_DIGEST));
         assertTrue(c.readableDigests().contains(StaffToolCatalog.V4_DIGEST));
         assertTrue(c.readableDigests().contains(StaffToolCatalog.V3_DIGEST));
@@ -267,10 +278,13 @@ class StaffToolCatalogTest {
                                 "ROLE-001",
                                 StaffToolCatalog.CHARGE_STANDARD,
                                 json.readTree("{\"includeHistory\":\"yes\"}")));
-        // 看板与知识：仅 ROLE-001、布尔与长度/范围
+        // 看板仅 ROLE-001；知识检索在 P018 Phase 3 v7 开放至 ROLE-001/002/003，仍严格校验参数与写动作拒绝
         assertThrows(
                 BusinessException.class,
                 () -> c.validate("ROLE-003", StaffToolCatalog.DASHBOARD, json.createObjectNode()));
+        assertThrows(
+                BusinessException.class,
+                () -> c.validate("ROLE-002", StaffToolCatalog.DASHBOARD, json.createObjectNode()));
         assertThrows(
                 BusinessException.class,
                 () ->
@@ -278,13 +292,8 @@ class StaffToolCatalogTest {
                                 "ROLE-001",
                                 StaffToolCatalog.DASHBOARD,
                                 json.readTree("{\"includeActivity\":\"true\"}")));
-        assertThrows(
-                BusinessException.class,
-                () ->
-                        c.validate(
-                                "ROLE-002",
-                                StaffToolCatalog.KNOWLEDGE,
-                                json.readTree("{\"keyword\":\"制度\"}")));
+        c.validate("ROLE-002", StaffToolCatalog.KNOWLEDGE, json.readTree("{\"keyword\":\"制度\"}"));
+        c.validate("ROLE-003", StaffToolCatalog.KNOWLEDGE, json.readTree("{\"keyword\":\"制度\",\"pageType\":\"POLICY\"}"));
         assertThrows(
                 BusinessException.class,
                 () ->

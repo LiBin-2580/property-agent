@@ -87,7 +87,9 @@ _DASHBOARD_QUERY = re.compile(
     r"运营|看板|健康度|待办|待审批|活跃争议|逾期工单|欠费规模|业务概况"
 )
 _KNOWLEDGE_QUERY = re.compile(
-    r"制度|规定|办法|流程|知识库|知识条目|公约|守则|押金|装修"
+    r"制度|规定|办法|流程|知识库|知识条目|公约|守则|押金|装修|规范|指引|手册|常见问题|条款|口径|"
+    r"(?<![A-Za-z])(?:SOP|FAQ)(?![A-Za-z])",
+    re.IGNORECASE,
 )
 _FINANCE_HINT = re.compile(
     rf"{_UNPAID_QUERY.pattern}|物业费|账单|单据|催缴|{_RECEIPT.pattern}|欠费|"
@@ -98,7 +100,8 @@ _QUERY_TOKEN = re.compile(
     rf"催缴|物业费|账单|单据|单号|费种|费用|金额|多少钱|人数|多少人|户数|几户|几个|"
     rf"欠|到期|{_OTHER_FEE.pattern}|{_DAY_COUNT.pattern}|{_OPS_QUERY}|"
     rf"{_SUPPORT_DOMAIN.pattern}|{_FINANCE_DETAIL_QUERY.pattern}|"
-    rf"{_DASHBOARD_QUERY.pattern}|{_KNOWLEDGE_QUERY.pattern}"
+    rf"{_DASHBOARD_QUERY.pattern}|{_KNOWLEDGE_QUERY.pattern}",
+    re.IGNORECASE,
 )
 # A short reference to an already admitted turn may resolve a follow-up; never treat it as chatter.
 _FOLLOW_UP = re.compile(
@@ -169,9 +172,19 @@ def _support_non_query_guidance(text: str) -> str | None:
     return None
 
 
+_UNPAID_ROLES = frozenset({"ROLE-001", "ROLE-003"})
+
+
+def _skip_unpaid_clarification(request: TurnInput) -> bool:
+    """制度/SOP 检索问题，或非财务追问场景下无未缴账单权限的角色（如 ROLE-002），不拦去补录账期。"""
+    if _KNOWLEDGE_QUERY.search(request.question) is not None:
+        return True
+    return request.lastToolId != _UNPAID and set(request.effective_roles).isdisjoint(_UNPAID_ROLES)
+
+
 def missing_unpaid_period(request: TurnInput) -> bool:
     question = request.question
-    if _support_only(request):
+    if _support_only(request) or _skip_unpaid_clarification(request):
         return False
     if not (_UNPAID_QUERY.search(question) or _ARREARS.search(question)):
         return False
@@ -203,7 +216,7 @@ def required_clarification(request: TurnInput) -> ClarificationField | None:
     if missing_unpaid_period(request):
         return "period"
     question = request.question
-    if _support_only(request):
+    if _support_only(request) or _skip_unpaid_clarification(request):
         return None
     if not _ARREARS.search(question) or ("物业费" not in question and _OTHER_FEE.search(question)):
         return None

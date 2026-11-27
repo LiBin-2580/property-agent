@@ -69,21 +69,21 @@ class AgentToolContractIntegrationTest {
     }
 
     @Test
-    void p018Tools_wikiIndexRegisteredForCustomerServiceOnly() {
+    void p018Tools_wikiIndexRegisteredForWikiAgents() {
         assertTrue(toolWhitelist.isRegistered("wiki-index"));
         ToolWhitelist.ToolSpec spec = toolWhitelist.get("wiki-index").orElseThrow();
         assertEquals("L1", spec.riskLevel());
         assertFalse(spec.writable());
-        assertEquals(Set.of("CUSTOMER_SERVICE"), spec.allowedAgentTypes());
+        assertEquals(Set.of("CUSTOMER_SERVICE", "WORK_ORDER", "COLLECTION"), spec.allowedAgentTypes());
     }
 
     @Test
-    void p018Tools_wikiReadPagesRegisteredForCustomerServiceOnly() {
+    void p018Tools_wikiReadPagesRegisteredForWikiAgents() {
         assertTrue(toolWhitelist.isRegistered("wiki-read-pages"));
         ToolWhitelist.ToolSpec spec = toolWhitelist.get("wiki-read-pages").orElseThrow();
         assertEquals("L1", spec.riskLevel());
         assertFalse(spec.writable());
-        assertEquals(Set.of("CUSTOMER_SERVICE"), spec.allowedAgentTypes());
+        assertEquals(Set.of("CUSTOMER_SERVICE", "WORK_ORDER", "COLLECTION"), spec.allowedAgentTypes());
     }
 
     @Test

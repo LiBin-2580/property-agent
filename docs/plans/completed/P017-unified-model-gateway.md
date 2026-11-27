@@ -1,11 +1,13 @@
 ---
 title: P017 员工助手统一模型网关
 plan_id: P017
-status: Active
+status: Archived
 owner: 曾旭辉
 created_at: 2026-11-20
-last_updated: 2026-11-20
----
+last_updated: 2026-11-27
+---> **归档记录（2026-11-27）**：本计划对应交付已完成，经负责人确认收口并归档；最终状态、验证证据与遗留项以 [docs/CURRENT.md](../../CURRENT.md)、关联 `docs/reviews/` 材料和 Git 历史为准，不再作为活跃计划维护。
+
+
 
 # 从受理到发送固定同一 DeepSeek 型号
 

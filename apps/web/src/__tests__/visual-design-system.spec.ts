@@ -29,6 +29,12 @@ import workOrderDetailSource from '@/admin/workorders/WorkOrderDetailPage.vue?ra
 import workOrderListSource from '@/admin/workorders/WorkOrderListPage.vue?raw'
 import adminLayoutSource from '@/layouts/AdminLayout.vue?raw'
 
+const adminVueModules = import.meta.glob('../admin/**/*.vue', {
+  eager: true,
+  query: '?raw',
+  import: 'default',
+}) as Record<string, string>
+
 const productionModules = import.meta.glob('../**/*.{css,ts,vue}', {
   eager: true,
   query: '?raw',
@@ -198,5 +204,25 @@ describe('管理端视觉系统静态契约', () => {
     expect(serviceDetailSource).toContain('var(--color-ai-50)')
     expect(serviceDetailSource).toContain('Agent 决策')
     expect(serviceDetailSource).toContain('引用依据')
+  })
+
+  it('管理端全部 Vue 组件自动拦截硬编码视觉值、<12px 字号与 v-html', () => {
+    // 仅允许既有一处待迁移页面保留旧 spacing/font 别名；所有新组件和所有硬编码/XSS 规则零豁免。
+    const legacyAliasAllowlist = new Set(['../admin/owner/OwnerNotificationBatchesPage.vue'])
+    const entries = Object.entries(adminVueModules)
+    expect(entries.length).toBeGreaterThan(20)
+    for (const [filePath, source] of entries) {
+      expect(source, `${filePath} legacy color token`).not.toMatch(/--color-(primary|bg|surface-alt)\b/)
+      if (!legacyAliasAllowlist.has(filePath)) {
+        expect(source, `${filePath} legacy spacing token`).not.toMatch(/--spacing-(xs|sm|md|lg|xl|2xl|3xl)\b/)
+        expect(source, `${filePath} legacy font token`).not.toMatch(/--font-size-(xs|sm|base|md|lg|xl|xxl)\b/)
+      }
+      expect(source, `${filePath} legacy display font`).not.toContain('--font-family-display')
+      expect(source, `${filePath} hardcoded hex color`).not.toMatch(/#[0-9a-f]{3,8}\b/i)
+      expect(source, `${filePath} hardcoded rgb/rgba`).not.toMatch(/rgba?\s*\(/i)
+      expect(source, `${filePath} inline style`).not.toMatch(/\sstyle\s*=/i)
+      expect(source, `${filePath} font-size < 12px`).not.toMatch(/font-size\s*:\s*(?:[0-9]|1[01])px\b/i)
+      expect(source, `${filePath} v-html`).not.toContain('v-html')
+    }
   })
 })

@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import json
 import logging
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from agents.internal_wiki import lookup_internal_wiki
 from agents.repair.schemas import AssignmentDecision, WorkOrderDecisionSchemaV1
 from agents.repair.state import RepairState
 from model_gateway.client import StructuredGateway
@@ -24,8 +26,15 @@ from tool_client.tools import ToolExecutor
 
 logger = logging.getLogger("repair.nodes")
 
-PROMPT_VERSION = "wo-v1"
+PROMPT_VERSION = "wo-v2"
 SCHEMA_VERSION = "agent-output-schema-v1"
+_MAX_DESCRIPTION_CHARS = 1000
+_REPAIR_PROMPT_PATH = Path(__file__).parent / "prompts" / "wo-v2.txt"
+
+
+@lru_cache(maxsize=2)
+def _repair_system_prompt() -> str:
+    return _REPAIR_PROMPT_PATH.read_text(encoding="utf-8")
 
 
 async def normalize_input(state: RepairState) -> dict[str, Any]:
@@ -92,42 +101,63 @@ async def query_work_order_context(
     }
 
 
+async def lookup_repair_wiki(
+    state: RepairState,
+    model_gateway: StructuredGateway,
+    tool_executor: ToolExecutor,
+) -> dict[str, Any]:
+    """P018 Phase 3：3.0 秒软超时单步检索 REPAIR 受众 Wiki，失败静默降级不阻断派单。"""
+    query_parts = [
+        str(state.get("work_order_no", "")),
+        str(state.get("work_order_description", "")),
+    ]
+    query_text = " ".join(part for part in query_parts if part).strip() or "物业报修工单"
+    lookup = await lookup_internal_wiki(
+        audience="REPAIR",
+        query_text=query_text,
+        agent_run_id=state.get("agent_run_id", ""),
+        model_gateway=model_gateway,
+        tool_executor=tool_executor,
+    )
+    return {
+        "wiki_context_pages": lookup.pages,
+        "wiki_outcome": lookup.outcome,
+        "wiki_page_ids": lookup.page_ids,
+        "wiki_latency_ms": lookup.latency_ms,
+        "model_call_count": state.get("model_call_count", 0) + (1 if lookup.model_called else 0),
+        "current_node": "lookup_repair_wiki",
+    }
+
+
 async def classify_and_recommend(
     state: RepairState,
     model_gateway: StructuredGateway,
 ) -> dict[str, Any]:
-    """调用模型进行分类和推荐（wo-v1 Prompt）。
-
-    Agent Spec §7.5：模型输出分类/风险/推荐/决策/置信度。
-    """
+    """调用模型进行分类和推荐（wo-v2 Prompt，修复 description 透传并隔离注入 REPAIR Wiki）。"""
     logger.info("classify_and_recommend work_order_id=%s", state.get("work_order_id"))
 
-    # 加载 Prompt 模板
-    prompt_path = Path(__file__).parent / "prompts" / "wo-v1.txt"
-    template = prompt_path.read_text(encoding="utf-8")
+    system_prompt = _repair_system_prompt()
 
-    # 构造候选列表文本
-    candidates = state.get("valid_candidates", [])
-    candidates_text = "\n".join(
-        f"  - {c.get('id', '')}: {c.get('name', '')}" for c in candidates
-    ) if candidates else "  无可用维修人员"
-
-    rejected = state.get("rejected_repairer_ids", [])
-    rejected_text = ", ".join(rejected) if rejected else "无"
-
-    prompt = template.format(
-        work_order_no=state.get("work_order_no", ""),
-        description="",  # 描述不在上下文中（query-work-order-context 未返回 description）
-        status=state.get("work_order_status", ""),
-        valid_candidates=candidates_text,
-        rejected_repairer_ids=rejected_text,
+    user_payload = json.dumps(
+        {
+            "workOrderNo": state.get("work_order_no", ""),
+            "description": str(state.get("work_order_description", ""))[:_MAX_DESCRIPTION_CHARS],
+            "status": state.get("work_order_status", ""),
+            "validCandidates": state.get("valid_candidates", []),
+            "rejectedRepairerIds": state.get("rejected_repairer_ids", []),
+            "wikiReferencePages": state.get("wiki_context_pages", []),
+        },
+        ensure_ascii=False,
     )
 
     try:
         from model_gateway.schemas import ModelMessage, StructuredRequest
 
         request = StructuredRequest(
-            messages=[ModelMessage(role="user", content=prompt)],
+            messages=[
+                ModelMessage(role="system", content=system_prompt),
+                ModelMessage(role="user", content=user_payload),
+            ],
             prompt_version=PROMPT_VERSION,
             schema_version=SCHEMA_VERSION,
         )

@@ -1,6 +1,6 @@
 # T04.1 一期设计决定的独立复核
 
-日期为 2026-11-22。对照提交 `4e8d818`，对象为本地决策文档差量、关联 Active 文档及 OpenAPI 设计扩展。当前决策和 Coding Readiness 结论分别维护在 [Spec 第 19 节](../../plans/active/P017-T04.1-chat-optimization-spec.md#19-决策记录) 和[第 20 节](../../plans/active/P017-T04.1-chat-optimization-spec.md#20-文档传播与就绪)。
+日期为 2026-11-22。对照提交 `4e8d818`，对象为本地决策文档差量、关联 Active 文档及 OpenAPI 设计扩展。当前决策和 Coding Readiness 结论分别维护在 [Spec 第 19 节](../../plans/completed/P017-T04.1-chat-optimization-spec.md#19-决策记录) 和[第 20 节](../../plans/completed/P017-T04.1-chat-optimization-spec.md#20-文档传播与就绪)。
 
 ## 首次审查范围（1a、1b、3）
 

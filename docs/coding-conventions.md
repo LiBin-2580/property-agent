@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 编码约定
 status: Active
-version: 1.4.4
+version: 1.4.5
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-11-19
+last_updated: 2026-11-27
 last_reviewed: 2026-08-14
 source_of_truth_for:
   - Java、Python 与前端代码的命名、分层、组织与实现约定
@@ -44,6 +44,7 @@ related_documents:
 ### 2.2 分层与依赖
 
 - Controller 只做协议适配（参数校验、状态码映射），不含业务逻辑；事务与领域规则一律在 Application Service（命令 = 事务边界，事务内重读校验）。
+- 依赖前置状态的 `UPDATE`/`DELETE` 须在事务锁（`FOR UPDATE` 或 PostgreSQL `pg_advisory_xact_lock`）之后重读，SQL 带状态守卫（如 `AND status = ?`），并断言受影响行数 `== 1` 后才追加 `AuditEvent`；跨请求限流、配额与防并发写入统一使用 PostgreSQL 咨询锁，避免使用 JVM 进程内 `ConcurrentHashMap`/`synchronized` 内存锁（对齐 ADR-005）。
 - 模块间（Modulith）只经 Application Service 互调，禁止跨模块访问 Repository 或领域对象；同模块内 Repository 仅供本模块 Application Service 使用。受限只读组合查询例外分别由 ADR-021 批准 P016-B04 07.b、ADR-023 批准 P016-B05 14.d；各自必须满足 System Design §5.2 的对象、SQL、Tenant/Community、RLS 与事务限制，不得推广到其他 Candidate。
 - 公共工具与基础类型放 `shared` 模块，禁止在业务模块内复制公共代码。
 
@@ -534,8 +535,8 @@ agent-runtime/               # Python LangGraph Agent Runtime
 ## 5. 测试约定
 
 - 测试框架、覆盖率、命名与门禁以 `docs/08-quality-spec.md` 为准；本文档只补充：
-  - Java 集成测试基类与 Testcontainers 模板的复制场景见 `quality-spec` 与 P002 已确认模式；
-  - 前端组件测试只测行为不测样式；涉及 EP 组件的交互用真实挂载（mount）而非 mock 整棵组件树；
+  - Java 集成测试基类与 Testcontainers 模板的复制场景见 `quality-spec` 与 P002 已确认模式；`audit_event` 表受 append-only 触发器保护不可 `DELETE`/`UPDATE`，集成测试按执行前后增量差值断言审计记录；
+  - `apps/web` 未引入 `@vue/test-utils`：Vitest 单元测试聚焦纯 TS 领域模块与 `?raw` 静态契约检查，真实组件渲染与 Element Plus 交互由 Playwright E2E 覆盖（本地隔离执行使用 `npm run test:e2e:isolated`）；
   - 所有测试必须可离线运行（不依赖外部网络与真实云服务）。
 
 ### 5.1 Python 测试约定
@@ -606,3 +607,4 @@ async def test_create_bill_validates_amount():
 | 1.4.1 | 2026-09-27 | 补齐已落地小程序的页面隔离、请求适配、安全存储、轮询和样式约定 | Active |
 | 1.4.2 | 2026-10-07 | 引用 ADR-021 与 System Design §5.2，记录 P016-B04 07.b 专用只读组合 Mapper 的窄范围例外及禁止扩用边界 | Active |
 | 1.4.3 | 2026-10-13 | 引用 ADR-023，新增仅 P016-B05 14.d 催缴任务筛选的窄范围只读组合查询例外 | Active |
+| 1.4.5 | 2026-11-27 | P018 Phase 2 复盘护栏：补齐 §2.2 事务先锁后读/状态守卫/受影响行数断言与 PostgreSQL 咨询锁约定，修正 §5 Web 无 `@vue/test-utils` 与 `audit_event` append-only 测试前提 | Active |

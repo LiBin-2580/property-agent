@@ -911,7 +911,7 @@ Java 与 Python 读取同一份型号能力目录。受理用共享锁固定型�
 - 2026-11-24：v1.1.50，P017-T06 目录升级 v3，新增审计异常处置工具、只读端口与 SECURITY 源事件排除；兼容 v1/v2 历史抽屉。
 - 2026-11-25：v1.1.51，P017-T08 目录升级 v4，新增工单/会话只读端口与端点；V48 `loop_roles` 支持多角色并集与全角色存续校验。
 - 2026-11-25：v1.1.52，登记 P017-T09/T10 目录 v5/v6、财务明细/看板/知识工具、显式 roles 重载与工具上限 16。
-- 2026-11-26：v1.1.53，P018 Phase 0 传播——登记 LLM 原生 Wiki 数据层（`V49+`）、V30 1:N 单一清理归口、受控两步目录检索与 `KNOWLEDGE_CURATION` 独立网关故障域/模板（[P018 Spec](plans/active/P018-llm-wiki-knowledge-spec.md)、`ADR-024/025`）。
+- 2026-11-26：v1.1.53，P018 Phase 0 传播——登记 LLM 原生 Wiki 数据层（`V49+`）、V30 1:N 单一清理归口、受控两步目录检索与 `KNOWLEDGE_CURATION` 独立网关故障域/模板（[P018 Spec](plans/completed/P018-llm-wiki-knowledge-spec.md)、`ADR-024/025`）。
 - 2026-11-26：v1.1.54，P018 Phase 1 Ticket 03 实施——Python 客服图落两步式 Wiki 导航、`QuotaEnforcingGateway`/`RunQuotaTracker`（客服 `calls=4, input=16000`）与 `reply_message` TOCTOU 条件边；`tool_client` 端点与 409 错误分类同步更新。
 - 2026-11-26：v1.1.55，P018 Phase 1 Ticket 04 实施——V50 来源回填、导入/90 天清理单一归口 `knowledge_source_document`、`curation-sources` 与 `outbound-settings`；Python 策展独立令牌桶/熔断、60s `http_timeout` 与封闭模板。澄清 `client.py` 属 P017 `_PROFILE_SOURCES`，部署指纹随本票代码变更合法更新，`staff_templates.py` 未修改且回归测试通过。
 - 2026-11-26：v1.1.56，P018 Phase 1 Ticket 05 实施——V51 策展作业 `request_hash`/`request_json`/日额度索引；异步 `curation-jobs` 受理、90 秒续约 Worker、8k-12k 分块、Java 严格输出校验、整作业原子 `IN_REVIEW` 落库与 `CONFLICT_SKIPPED`。

@@ -149,6 +149,19 @@ public class SecurityConfig {
                         .hasAuthority("ROLE-001")
                         .requestMatchers("/api/v1/knowledge/outbound-settings")
                         .hasAuthority("ROLE-001")
+                        // P018 Phase 2：知识缺口中心仅 ROLE-001；轻量目录树 ROLE-001/002/003；
+                        // 工作修订版与历史修订版仅 ROLE-001（必须先于 articles/** GET 通配规则）
+                        .requestMatchers("/api/v1/knowledge/gaps", "/api/v1/knowledge/gaps/**")
+                        .hasAuthority("ROLE-001")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/knowledge/retrieval-sandbox")
+                        .hasAuthority("ROLE-001")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/knowledge/tree")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003")
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/v1/knowledge/articles/*/working-revision",
+                                "/api/v1/knowledge/articles/*/revisions",
+                                "/api/v1/knowledge/articles/*/revisions/*")
+                        .hasAuthority("ROLE-001")
                         .requestMatchers(HttpMethod.GET, "/api/v1/knowledge/articles",
                                 "/api/v1/knowledge/articles/**")
                         .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003")

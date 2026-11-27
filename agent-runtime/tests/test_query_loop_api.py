@@ -337,6 +337,7 @@ def test_native_signed_profile_and_provider_wire(real_wire, expected_attempts):
         "fin_charge_standard_query",
         "fin_collection_tasks",
         "ops_approval_query",
+        "kb_article_search",
     }
     assert "100.00" in wire[-1]["messages"][1]["content"]
     assert "discarded-provider-call-id" not in json.dumps(wire)

@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.74
+version: 1.1.75
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-11-26
+last_updated: 2026-11-27
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -278,11 +278,11 @@ T10 FR-AGT-016 / AGENT-005 / AC-065 → 目录 `staff-query-tools-v6` 新增 `op
 
 制度对照 → listKnowledgeComparisonOptions / comparePublishedKnowledgeArticles。受理响应丢失 → findAssistantModelTurnReceipt / findDispatchAdviceReceipt，仅本人读原回执。错误代价与工具选择按 tests/agent_eval 中两项任务分别验证。
 
-**T04.1 分期映射。** 缩小演示的执行证据见[本地验收记录](reviews/P017-T04.1/reduced-demo-acceptance.md)。 沿用 FR-AGT-011 / AGENT-005。1a 本人保存对应领域模型三域 RLS 和来源 TTL，用跨人/跨租户、经理及到期用例验收。1b 历史外发对应系统双许可与 Agent 白名单，用四种范围组合、3 轮/2000 字符、敏感标记的模型出站捕获验收。3 轮询及补答关联 `getStaffFinanceChatContext`、`submitStaffFinanceChatTurn`、`findStaffFinanceChatReceipt`、`getStaffFinanceChatTurn`，验缺账期及指代不明、补答新轮与同键回执。7 关联同一提交、回执和轮次读取操作，用空白页退出、原子受理、并发/丢包与旧客户端对照验收。[决策来源](plans/active/P017-T04.1-chat-optimization-spec.md#19-决策记录) · [验收要求](08-quality-spec.md#p017-型号切换与两步员工任务验收)
+**T04.1 分期映射。** 缩小演示的执行证据见[本地验收记录](reviews/P017-T04.1/reduced-demo-acceptance.md)。 沿用 FR-AGT-011 / AGENT-005。1a 本人保存对应领域模型三域 RLS 和来源 TTL，用跨人/跨租户、经理及到期用例验收。1b 历史外发对应系统双许可与 Agent 白名单，用四种范围组合、3 轮/2000 字符、敏感标记的模型出站捕获验收。3 轮询及补答关联 `getStaffFinanceChatContext`、`submitStaffFinanceChatTurn`、`findStaffFinanceChatReceipt`、`getStaffFinanceChatTurn`，验缺账期及指代不明、补答新轮与同键回执。7 关联同一提交、回执和轮次读取操作，用空白页退出、原子受理、并发/丢包与旧客户端对照验收。[决策来源](plans/completed/P017-T04.1-chat-optimization-spec.md#19-决策记录) · [验收要求](08-quality-spec.md#p017-型号切换与两步员工任务验收)
 
 T04.1 本人近期回看沿用 FR-AGT-011。通过 `listStaffFinanceChatConversations` 和 `getStaffFinanceChatConversationTurns` 验证已授权员工的历史展示、跨人 404、保存开关、旧登录和过期限制。
 
-T04.1 三期沿用 FR-AGT-011 和 AGENT-005。`renameStaffFinanceChatConversation`、`deleteStaffFinanceChatConversation` 验证本人管理和来源清理。`streamStaffFinanceChatTurn`、`stopStaffFinanceChatTurn` 验证同轮重连、取消终态和原授权。`getStaffFinanceChatTrace`、`submitStaffFinanceChatFeedback` 验证当前登录、本人终态、留存期限和反馈隔离。摘要、轨迹提示、路由和用量以 Java/PostgreSQL、签名 Runtime 和真实浏览器用例交叉验证，逐期证据见[三期实施计划](plans/active/p017-t041-full-delivery.md)。
+T04.1 三期沿用 FR-AGT-011 和 AGENT-005。`renameStaffFinanceChatConversation`、`deleteStaffFinanceChatConversation` 验证本人管理和来源清理。`streamStaffFinanceChatTurn`、`stopStaffFinanceChatTurn` 验证同轮重连、取消终态和原授权。`getStaffFinanceChatTrace`、`submitStaffFinanceChatFeedback` 验证当前登录、本人终态、留存期限和反馈隔离。摘要、轨迹提示、路由和用量以 Java/PostgreSQL、签名 Runtime 和真实浏览器用例交叉验证，逐期证据见[三期实施计划](plans/completed/p017-t041-full-delivery.md)。
 
 一期完整扩展沿用 FR-AGT-011 / AGENT-005，受理 429 关联 `submitStaffFinanceChatTurn`，模型调用审计关联 `getStaffQueryLoopProgress`，期限、授权和并发边界在隔离 PostgreSQL 联调及浏览器回归中验证。
 
@@ -413,4 +413,4 @@ FR-BILL-017、AC-059 → PAGE-BILL-001 16.d → 新增 ENTITY-BILL-006/007（V37
 - `FR-KB-001`、`FR-CS-001`（升级）、`AC-048`（权限收紧）、`AC-066` → `PAGE-KB-001` → `ENTITY-KB-001/004/005/006/007`、`STATE-KB-001`（I1～I9）→ `listKnowledgeArticles`/`getKnowledgeArticle`/`updateKnowledgeArticle`/`publishKnowledgeArticle`/`disableKnowledgeArticle`/`editKnowledgeReviewRevision`/`discardKnowledgeWorkingRevision`/`approveKnowledgeWorkingRevision`/`updateKnowledgeArticleAudiences`（OpenAPI v1.1.90）→ `TEST-KB-002`、`TEST-KB-004`、`TEST-SM-002`（`ADR-025`）。
 - `FR-KB-002`、`AC-049`（1:N 演进）、`AC-067` → `PAGE-KB-001` → `ENTITY-KB-002/003/008/009`（V30 单一清理归口、`knowledge_outbound_setting`）→ `importKnowledgeDocument`/`uploadKnowledgeCurationSource`/`getKnowledgeOutboundSettings`/`updateKnowledgeOutboundSettings`/`createKnowledgeCurationJob`/`getKnowledgeCurationJob`/`curateKnowledgeChunk`（OpenAPI v1.1.90）→ `TEST-KB-003`、`TEST-KB-005`（`ADR-025`）。
 - `FR-KB-003`、`FR-CS-005`（升级）、`AC-007`、`AC-068` → `PAGE-CS-002`、`FLOW-003` → `ENTITY-KB-001/004/005/007/010`、`AGENT-001` 两步式 LLM Wiki 导航与 3 层防幻觉门禁 → `agentReadWikiIndex`/`agentReadWikiPages`/`agentReplyMessage`（TOCTOU 409 + 强类型 `AgentReplySource` 业主裁剪）/`agentCreateWorkItem(knowledgeGapReason)`（OpenAPI v1.1.90，下线旧 `agentKnowledgeSearch`）→ `TEST-AGENT-002`（`ADR-024`）。
-- `FR-KB-004` → Phase 3 员工助手（复用 `kb.article.search`）与维修/追缴（2～3 秒软超时静默降级、严守 L2/L3 边界），实施状态以 [P018 Spec](plans/active/P018-llm-wiki-knowledge-spec.md) 为准；Phase 0 已达 Coding Ready，待负责人明确 Phase 1 实施授权。
+- `FR-KB-004` → Phase 3 多 Agent Wiki 扩展（[P018 Phase 3 Spec](plans/completed/P018-phase3-multi-agent-spec.md) Active v1.0.0，2026-11-27 Coding Ready 待实施授权；零 DB Migration）：员工助手升级 `kb.article.search`（目录 `staff-query-tools-v7`，开放 `ROLE-001/002/003` + 活角色隔离 + 外发关闭降级 `OWNER`）、维修（`AGENT-002`）与追缴（`AGENT-003`）接入单步 3.0s 软超时轻量 Wiki 导航（2 页/4,000 字、`200 skippedReason`、`calls=4/input=12000`、严守 L3/L2 红线）、检索调试沙盒扩展多受众生产同构演练 → `TEST-KB-010`～`TEST-KB-013`（`ADR-024` Phase 3 局部增补）。批量维护作业 `REORGANIZE`/`REFRESH_DIFF` 拆至后续批次；向量层经 107 题实测不立项。

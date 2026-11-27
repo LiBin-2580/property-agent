@@ -21,6 +21,12 @@ public interface KnowledgeWikiService {
     String MODE_CATEGORY_PAGES = "CATEGORY_PAGES";
     /** 目录超预算时的响应模式，由服务端决定，不接受请求体指定。 */
     String MODE_CATEGORIES_REQUIRED = "CATEGORIES_REQUIRED";
+    /** 内部 Agent（维修/追缴）单级目录超预算时的响应模式（不走二级分类递归，P018 Phase 3 Q9）。 */
+    String MODE_BUDGET_EXCEEDED = "BUDGET_EXCEEDED";
+    /** 内部外发关闭时的非错误跳过模式（P018 Phase 3 Q9）。 */
+    String MODE_SKIPPED = "SKIPPED";
+    /** 内部 Wiki 外发开关关闭跳过码。 */
+    String SKIPPED_OUTBOUND_DISABLED = "INTERNAL_WIKI_OUTBOUND_DISABLED";
 
     /**
      * 读取当前 {@link WikiScope} 下的紧凑 Wiki 目录。
@@ -49,12 +55,20 @@ public interface KnowledgeWikiService {
      */
     void assertEvidenceSections(WikiScope scope, Collection<UUID> sectionIds);
 
-    /** Wiki 目录结果；{@code pages} 与 {@code categories} 按模式二选一。 */
+    /** Wiki 目录结果；{@code pages} 与 {@code categories} 按模式二选一；内部外发关闭时 {@code skippedReason} 非空。 */
     record WikiIndexResult(
             String mode,
             int totalPages,
             List<WikiIndexPage> pages,
-            List<WikiCategory> categories) {
+            List<WikiCategory> categories,
+            String skippedReason) {
+        public WikiIndexResult(
+                String mode,
+                int totalPages,
+                List<WikiIndexPage> pages,
+                List<WikiCategory> categories) {
+            this(mode, totalPages, pages, categories, null);
+        }
     }
 
     /** 目录中的单页摘要（不含正文，避免目录撑爆上下文）。 */
@@ -76,10 +90,14 @@ public interface KnowledgeWikiService {
             List<String> sampleTitles) {
     }
 
-    /** 章节读取结果。 */
+    /** 章节读取结果；内部外发关闭时 {@code skippedReason} 非空。 */
     record WikiPageContentResult(
             List<WikiPageContent> pages,
-            boolean truncated) {
+            boolean truncated,
+            String skippedReason) {
+        public WikiPageContentResult(List<WikiPageContent> pages, boolean truncated) {
+            this(pages, truncated, null);
+        }
     }
 
     /** 单页已发布章节与 1 跳关联摘要。 */

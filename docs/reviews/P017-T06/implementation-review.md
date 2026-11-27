@@ -26,7 +26,7 @@
 | Minor | [StaffFinanceToolControllerTest.java:439](../../../apps/server/src/test/java/com/propertyagent/server/agentbridge/queryloop/StaffFinanceToolControllerTest.java#L439)、[FinanceChatIntegrationTest.java:3327](../../../apps/server/src/test/java/com/propertyagent/server/agentbridge/financechat/FinanceChatIntegrationTest.java#L3327) | Java 层缺少 `assignment=mine/unassigned` 的真实过滤断言与 actor 透传断言 | **已关闭**：新增 mine actor 透传测试；真实库 seed 本人/他人/未认领/SECURITY 四类案件，断言 `total`、`items`、`assigneeState` 与 SECURITY 排除 |
 | Minor | [test_ops_query_eval.py:99](../../../agent-runtime/tests/test_ops_query_eval.py#L99)、`staff-ops-query-v1.jsonl` | `WRITE_ACTION_REJECTED` 固定提议 `ops.approval.approve`，T06 声明的 `claim/close/reassign/reopen` 未被 eval 覆盖 | **已关闭**：按 `expected.writeTool` 选择工具；新增四个写 ID 的 REJECTED + 零调用参数化测试 |
 | Minor | [test_ops_query_eval.py:192](../../../agent-runtime/tests/test_ops_query_eval.py#L192) | `AUDIT_EXCEPTION` 未纳入 `conversationMode=True`，未覆盖生产对话路径 | **已关闭**：纳入对话模式 |
-| Minor | [P017-T06 Spec:35](../../plans/active/P017-T06-audit-exception-readonly-spec.md#L35)、[00-index.md:84](../../00-index.md#L84) | 文档仍写目录 v3，未说明同批 T08 已升 v4 | **已关闭**：Spec/索引/CURRENT 注明 v3 为阶段版本、当前组合以 v4 为准 |
+| Minor | [P017-T06 Spec:35](../../plans/completed/P017-T06-audit-exception-readonly-spec.md#L35)、[00-index.md:84](../../00-index.md#L84) | 文档仍写目录 v3，未说明同批 T08 已升 v4 | **已关闭**：Spec/索引/CURRENT 注明 v3 为阶段版本、当前组合以 v4 为准 |
 | Minor（登记） | `AuditExceptionCaseServiceImpl` | `operatorId=null` 分支没有独立的服务层单测；当前唯一调用方控制器保证非空，HTTP 不可达 | 登记，不阻塞；如后续新增调用方需补直接测试 |
 
 ## 不变量核对

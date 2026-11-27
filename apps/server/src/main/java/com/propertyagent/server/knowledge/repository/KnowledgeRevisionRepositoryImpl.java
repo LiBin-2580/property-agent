@@ -35,8 +35,8 @@ public class KnowledgeRevisionRepositoryImpl implements KnowledgeRevisionReposit
     private static final String COLUMNS = """
             id, tenant_id, community_id, article_id, version_no, title, summary, aliases, category,
             content_md, headings_json::text AS headings_json, content_hash, status, source_kind,
-            parent_version_id, curation_job_id, reviewed_by, reviewed_at, published_by, published_at,
-            reject_reason, created_by, created_at, updated_at
+            parent_version_id, curation_job_id, source_gap_id, reviewed_by, reviewed_at,
+            published_by, published_at, reject_reason, created_by, created_at, updated_at
             """;
 
     private final JdbcTemplate jdbc;
@@ -79,6 +79,24 @@ public class KnowledgeRevisionRepositoryImpl implements KnowledgeRevisionReposit
     }
 
     @Override
+    public List<KnowledgeRevision> listRevisions(UUID tenantId, UUID communityId, UUID articleId) {
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
+        return jdbc.query("SELECT " + COLUMNS + " FROM knowledge_article_version"
+                        + " WHERE tenant_id = ? AND community_id = ? AND article_id = ?"
+                        + " ORDER BY version_no DESC",
+                revisionMapper(), tenantId, communityId, articleId);
+    }
+
+    @Override
+    public Optional<KnowledgeRevision> findRevisionById(UUID tenantId, UUID communityId,
+                                                        UUID articleId, UUID revisionId) {
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
+        return jdbc.query("SELECT " + COLUMNS + " FROM knowledge_article_version"
+                        + " WHERE tenant_id = ? AND community_id = ? AND article_id = ? AND id = ?",
+                revisionMapper(), tenantId, communityId, articleId, revisionId).stream().findFirst();
+    }
+
+    @Override
     public int countVersions(UUID tenantId, UUID communityId, UUID articleId) {
         KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
         Integer count = jdbc.queryForObject("SELECT count(*) FROM knowledge_article_version"
@@ -105,9 +123,9 @@ public class KnowledgeRevisionRepositoryImpl implements KnowledgeRevisionReposit
                     INSERT INTO knowledge_article_version
                         (id, tenant_id, community_id, article_id, version_no, title, summary, aliases,
                          category, content_md, headings_json, content_hash, status, source_kind,
-                         parent_version_id, curation_job_id, published_by, published_at,
+                         parent_version_id, curation_job_id, source_gap_id, published_by, published_at,
                          created_by, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """);
             ps.setObject(1, revision.id());
             ps.setObject(2, revision.tenantId());
@@ -125,11 +143,12 @@ public class KnowledgeRevisionRepositoryImpl implements KnowledgeRevisionReposit
             ps.setString(14, revision.sourceKind());
             ps.setObject(15, revision.parentVersionId());
             ps.setObject(16, revision.curationJobId());
-            ps.setObject(17, revision.publishedBy());
-            ps.setTimestamp(18, timestamp(revision.publishedAt()));
-            ps.setObject(19, revision.createdBy());
-            ps.setTimestamp(20, timestamp(revision.createdAt()));
-            ps.setTimestamp(21, timestamp(revision.updatedAt()));
+            ps.setObject(17, revision.sourceGapId());
+            ps.setObject(18, revision.publishedBy());
+            ps.setTimestamp(19, timestamp(revision.publishedAt()));
+            ps.setObject(20, revision.createdBy());
+            ps.setTimestamp(21, timestamp(revision.createdAt()));
+            ps.setTimestamp(22, timestamp(revision.updatedAt()));
             return ps;
         });
     }
@@ -451,6 +470,7 @@ public class KnowledgeRevisionRepositoryImpl implements KnowledgeRevisionReposit
                 rs.getString("source_kind"),
                 rs.getObject("parent_version_id", UUID.class),
                 rs.getObject("curation_job_id", UUID.class),
+                rs.getObject("source_gap_id", UUID.class),
                 rs.getObject("reviewed_by", UUID.class),
                 instant(rs, "reviewed_at"),
                 rs.getObject("published_by", UUID.class),

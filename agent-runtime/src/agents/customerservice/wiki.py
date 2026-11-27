@@ -604,3 +604,12 @@ def build_sources(
             )
         )
     return sources
+
+
+# P018 Phase 2 检索调试沙盒复用同一套确定性 Prompt 与防幻觉解析工具（公开导出）
+prompt_template = _prompt_template
+section_index = _section_index
+user_payload = _user_payload
+valid_category_names = _valid_category_names
+valid_page_ids = _valid_page_ids
+valid_used_section_ids = _valid_used_section_ids

@@ -64,6 +64,173 @@ public class KnowledgeWikiRepository {
             String targetSummary) {
     }
 
+    /** 员工助手 Wiki 修订版检索候选页行（P018 Phase 3 Q7）。 */
+    public record WikiSearchPageRow(
+            UUID pageId,
+            UUID versionId,
+            int revisionNo,
+            String title,
+            String pageType,
+            String category,
+            String summary,
+            List<String> aliases,
+            String headingsJson) {
+    }
+
+    /**
+     * 按 {@link WikiScope}、关键字与可选 {@code pageType} 在全部已发布修订版与章节中做 SQL 直查（P018 Phase 3 Q7）。
+     *
+     * <p>覆盖社区内全部已发布页面（不受 100 页扫描上限截断），并对 LIKE 通配符显式转义。</p>
+     */
+    public List<WikiSearchPageRow> searchDirectPublishedPages(
+            WikiScope scope, String keyword, String pageType, int maxPages) {
+        if (maxPages <= 0 || keyword == null || keyword.isBlank()) {
+            return List.of();
+        }
+        KnowledgeJdbcScope.activate(jdbc, scope.tenantId(), scope.communityId());
+        String likePattern = "%" + escapeLike(keyword.trim()) + "%";
+        List<Object> args = new ArrayList<>();
+        args.add(scope.tenantId());
+        args.add(scope.communityId());
+        String pageTypeClause = "";
+        if (pageType != null && !pageType.isBlank()) {
+            pageTypeClause = "   AND a.page_type = ?\n";
+            args.add(pageType);
+        }
+        args.add(likePattern);
+        args.add(likePattern);
+        args.add(likePattern);
+        args.add(likePattern);
+        args.add(likePattern);
+        args.add(likePattern);
+        addScopeArgs(args, scope);
+        args.add(maxPages);
+        return jdbc.query("""
+                SELECT a.id AS page_id, a.published_version_id AS version_id,
+                       v.version_no AS revision_no, v.title, a.page_type, v.category,
+                       v.summary, v.aliases, v.headings_json::text AS headings_json
+                  FROM knowledge_article a
+                  JOIN knowledge_article_version v
+                    ON v.tenant_id = a.tenant_id AND v.community_id = a.community_id
+                   AND v.id = a.published_version_id
+                 WHERE a.tenant_id = ? AND a.community_id = ?
+                   AND a.status = 'PUBLISHED'
+                   AND v.status = 'PUBLISHED'
+                """ + pageTypeClause + """
+                   AND (v.title ILIKE ? ESCAPE '\\'
+                        OR COALESCE(v.summary, '') ILIKE ? ESCAPE '\\'
+                        OR EXISTS (
+                            SELECT 1 FROM unnest(COALESCE(v.aliases, ARRAY[]::text[])) al
+                             WHERE al ILIKE ? ESCAPE '\\'
+                        )
+                        OR EXISTS (
+                            SELECT 1 FROM jsonb_array_elements_text(
+                                CASE WHEN jsonb_typeof(v.headings_json) = 'array'
+                                     THEN v.headings_json ELSE '[]'::jsonb END
+                            ) hd
+                             WHERE hd ILIKE ? ESCAPE '\\'
+                        )
+                        OR EXISTS (
+                            SELECT 1 FROM knowledge_section s
+                             WHERE s.tenant_id = v.tenant_id AND s.community_id = v.community_id
+                               AND s.version_id = v.id
+                               AND (COALESCE(s.heading, '') ILIKE ? ESCAPE '\\'
+                                    OR COALESCE(s.content, '') ILIKE ? ESCAPE '\\')
+                        ))
+                """ + audiencePredicate("a") + """
+                 ORDER BY v.category NULLS LAST, v.title, a.id
+                 LIMIT ?
+                """, (rs, rowNum) -> new WikiSearchPageRow(
+                        rs.getObject("page_id", UUID.class),
+                        rs.getObject("version_id", UUID.class),
+                        rs.getInt("revision_no"),
+                        rs.getString("title"),
+                        rs.getString("page_type"),
+                        rs.getString("category"),
+                        rs.getString("summary"),
+                        textArray(rs.getArray("aliases")),
+                        rs.getString("headings_json")),
+                args.toArray());
+    }
+
+    /**
+     * 按 {@link WikiScope} 与可选 {@code pageType} 拉取有界已发布修订版候选（P018 Phase 3 Q7，用于 n-gram 回退）。
+     */
+    public List<WikiSearchPageRow> listPublishedSearchPages(
+            WikiScope scope, String pageType, int maxPages) {
+        if (maxPages <= 0) {
+            return List.of();
+        }
+        KnowledgeJdbcScope.activate(jdbc, scope.tenantId(), scope.communityId());
+        List<Object> args = new ArrayList<>();
+        args.add(scope.tenantId());
+        args.add(scope.communityId());
+        String pageTypeClause = "";
+        if (pageType != null && !pageType.isBlank()) {
+            pageTypeClause = "   AND a.page_type = ?\n";
+            args.add(pageType);
+        }
+        addScopeArgs(args, scope);
+        args.add(maxPages);
+        return jdbc.query("""
+                SELECT a.id AS page_id, a.published_version_id AS version_id,
+                       v.version_no AS revision_no, v.title, a.page_type, v.category,
+                       v.summary, v.aliases, v.headings_json::text AS headings_json
+                  FROM knowledge_article a
+                  JOIN knowledge_article_version v
+                    ON v.tenant_id = a.tenant_id AND v.community_id = a.community_id
+                   AND v.id = a.published_version_id
+                 WHERE a.tenant_id = ? AND a.community_id = ?
+                   AND a.status = 'PUBLISHED'
+                   AND v.status = 'PUBLISHED'
+                """ + pageTypeClause + audiencePredicate("a") + """
+                 ORDER BY v.category NULLS LAST, v.title, a.id
+                 LIMIT ?
+                """, (rs, rowNum) -> new WikiSearchPageRow(
+                        rs.getObject("page_id", UUID.class),
+                        rs.getObject("version_id", UUID.class),
+                        rs.getInt("revision_no"),
+                        rs.getString("title"),
+                        rs.getString("page_type"),
+                        rs.getString("category"),
+                        rs.getString("summary"),
+                        textArray(rs.getArray("aliases")),
+                        rs.getString("headings_json")),
+                args.toArray());
+    }
+
+    /**
+     * 查询当前调用方在给定页面上“有权知晓的受众标签子集”（绝不泄露隐藏受众，P018 Phase 3 Q7）。
+     */
+    public Map<UUID, List<String>> findVisibleAudiences(WikiScope scope, Collection<UUID> pageIds) {
+        if (pageIds.isEmpty()) {
+            return Map.of();
+        }
+        KnowledgeJdbcScope.activate(jdbc, scope.tenantId(), scope.communityId());
+        List<Object> args = new ArrayList<>(
+                List.of(scope.tenantId(), scope.communityId(), csv(pageIds)));
+        addScopeArgs(args, scope);
+        Map<UUID, List<String>> grouped = new LinkedHashMap<>();
+        jdbc.query("""
+                SELECT aud.article_id, aud.audience
+                  FROM knowledge_article_audience aud
+                 WHERE aud.tenant_id = ? AND aud.community_id = ?
+                   AND aud.article_id = ANY(string_to_array(?, ',')::uuid[])
+                   AND aud.audience = ANY(string_to_array(?, ','))
+                   AND (aud.audience <> 'STAFF'
+                        OR 'ROLE-001' = ANY(string_to_array(?, ','))
+                        OR (aud.allowed_roles IS NOT NULL
+                            AND cardinality(aud.allowed_roles) > 0
+                            AND aud.allowed_roles && string_to_array(?, ',')))
+                 ORDER BY aud.article_id, aud.audience
+                """, rs -> {
+                    UUID articleId = rs.getObject("article_id", UUID.class);
+                    grouped.computeIfAbsent(articleId, key -> new ArrayList<>())
+                            .add(rs.getString("audience"));
+                }, args.toArray());
+        return grouped;
+    }
+
     /**
      * 当前 {@link WikiScope} 下全部 {@code PUBLISHED} 页目录。
      *
@@ -131,6 +298,52 @@ public class KnowledgeWikiRepository {
                             rs.getObject("from_article_id", UUID.class));
                 }, args.toArray());
         return result;
+    }
+
+    /** 按页批量读取已发布章节预览（SQL 侧截断正文长度，防止检索路径拉爆堆内存）。 */
+    public List<WikiSectionRow> listPublishedSectionsPreview(
+            WikiScope scope, List<UUID> pageIds, int maxContentChars) {
+        if (pageIds.isEmpty() || maxContentChars <= 0) {
+            return List.of();
+        }
+        KnowledgeJdbcScope.activate(jdbc, scope.tenantId(), scope.communityId());
+        String idsCsv = csv(pageIds);
+        List<Object> args = new ArrayList<>(
+                List.of(maxContentChars, scope.tenantId(), scope.communityId(), idsCsv));
+        addScopeArgs(args, scope);
+        args.add(idsCsv);
+        return jdbc.query("""
+                SELECT a.id AS page_id, a.published_version_id AS version_id, v.title, v.category,
+                       s.id AS section_id, s.anchor, s.heading, s.heading_path,
+                       LEFT(s.content, ?) AS content
+                  FROM knowledge_article a
+                  JOIN knowledge_article_version v
+                    ON v.tenant_id = a.tenant_id AND v.community_id = a.community_id
+                   AND v.id = a.published_version_id
+                  JOIN knowledge_section s
+                    ON s.tenant_id = v.tenant_id AND s.community_id = v.community_id
+                   AND s.version_id = v.id
+                 WHERE a.tenant_id = ? AND a.community_id = ?
+                   AND a.id = ANY(string_to_array(?, ',')::uuid[])
+                   AND a.status = 'PUBLISHED'
+                   AND v.status = 'PUBLISHED'
+                """ + audiencePredicate("a") + """
+                 ORDER BY array_position(string_to_array(?, ',')::uuid[], a.id), s.ordinal
+                """, (rs, rowNum) -> new WikiSectionRow(
+                        rs.getObject("page_id", UUID.class),
+                        rs.getObject("version_id", UUID.class),
+                        rs.getString("title"),
+                        rs.getString("category"),
+                        rs.getObject("section_id", UUID.class),
+                        rs.getString("anchor"),
+                        rs.getString("heading"),
+                        textArray(rs.getArray("heading_path")),
+                        rs.getString("content")),
+                args.toArray());
+    }
+
+    private static String escapeLike(String raw) {
+        return raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
     /** 按页批量读取已发布章节（含已发布修订版标题/分类）。 */

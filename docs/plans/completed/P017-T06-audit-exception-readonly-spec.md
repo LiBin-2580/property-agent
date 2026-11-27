@@ -1,16 +1,16 @@
 ---
 title: P017-T06 工作对话审计异常处置只读查询设计
-status: Active
+status: Archived
 version: 0.1.1
 owner: 李彬
 reviewers:
   - 独立审查（2026-11-25）：未参与实现的 ZCode 子智能体；负责人目标环境验收待李彬
 created_at: 2026-11-24
-last_updated: 2026-11-25
+last_updated: 2026-11-27
 plan_id: P017-T06
 governing_document: docs/PLANS.md
 related_documents:
-  - docs/plans/active/P017-T05-ops-readonly-query-spec.md
+  - docs/plans/completed/P017-T05-ops-readonly-query-spec.md
   - docs/02-v1-prd.md
   - docs/03-product-design.md
   - docs/04-domain-model.md
@@ -19,7 +19,9 @@ related_documents:
   - docs/07-ai-agent-spec.md
   - docs/08-quality-spec.md
   - docs/traceability-matrix.md
----
+---> **归档记录（2026-11-27）**：本计划对应交付已完成，经负责人确认收口并归档；最终状态、验证证据与遗留项以 [docs/CURRENT.md](../../CURRENT.md)、关联 `docs/reviews/` 材料和 Git 历史为准，不再作为活跃计划维护。
+
+
 
 # P017-T06 工作对话审计异常处置只读查询设计
 

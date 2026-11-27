@@ -1,24 +1,26 @@
 ---
 title: P017-T08 ROLE-002 只读工具（工单概况与会话统计）（P2）
-status: Active
+status: Archived
 version: 1.0.3
 owner: 李彬
 reviewers:
   - 九轮差量独立审查（2026-11-25）PASS；负责人目标环境验收待李彬
 created_at: 2026-11-25
-last_updated: 2026-11-25
+last_updated: 2026-11-27
 plan_id: P017-T08
 governing_document: docs/PLANS.md
 related_documents:
-  - docs/plans/active/P017-T06-audit-exception-readonly-spec.md
-  - docs/plans/active/P017-T07-role-aware-chat-ui-spec.md
+  - docs/plans/completed/P017-T06-audit-exception-readonly-spec.md
+  - docs/plans/completed/P017-T07-role-aware-chat-ui-spec.md
   - docs/02-v1-prd.md
   - docs/04-domain-model.md
   - docs/05-system-design.md
   - docs/06-api-contract.yaml
   - docs/07-ai-agent-spec.md
   - docs/08-quality-spec.md
----
+---> **归档记录（2026-11-27）**：本计划对应交付已完成，经负责人确认收口并归档；最终状态、验证证据与遗留项以 [docs/CURRENT.md](../../CURRENT.md)、关联 `docs/reviews/` 材料和 Git 历史为准，不再作为活跃计划维护。
+
+
 
 # P017-T08 ROLE-002 只读工具（工单概况与会话统计）（P2）
 

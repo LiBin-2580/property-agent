@@ -15,6 +15,7 @@ from agents.repair.nodes import (
     classify_work_order,
     create_human_task,
     finalize,
+    lookup_repair_wiki,
     normalize_input,
     query_work_order_context,
     request_approval,
@@ -44,6 +45,9 @@ def build_repair_graph(
     async def _query_context(state: RepairState) -> dict[str, object]:
         return await query_work_order_context(state, tool_executor)
 
+    async def _lookup_repair_wiki(state: RepairState) -> dict[str, object]:
+        return await lookup_repair_wiki(state, model_gateway, tool_executor)
+
     async def _classify_and_recommend(state: RepairState) -> dict[str, object]:
         return await classify_and_recommend(state, model_gateway)
 
@@ -60,6 +64,7 @@ def build_repair_graph(
         return await create_human_task(state, tool_executor)
 
     graph.add_node("query_work_order_context", _query_context)
+    graph.add_node("lookup_repair_wiki", _lookup_repair_wiki)
     graph.add_node("classify_and_recommend", _classify_and_recommend)
     graph.add_node("validate_decision", validate_decision_node)
     graph.add_node("classify_work_order", _classify_work_order)
@@ -74,15 +79,18 @@ def build_repair_graph(
     # 固定边：normalize_input → query_work_order_context
     graph.add_edge("normalize_input", "query_work_order_context")
 
-    # 上下文失败直接结束，禁止模型猜测后继续执行分类或审批写工具。
+    # 上下文失败直接结束；成功先经 3.0s 软超时 Wiki 检索再分类，禁止跳过上下文猜测。
     graph.add_conditional_edges(
         "query_work_order_context",
         route_after_context,
         {
-            "classify_and_recommend": "classify_and_recommend",
+            "classify_and_recommend": "lookup_repair_wiki",
             "finalize": "finalize",
         },
     )
+
+    # 固定边：lookup_repair_wiki → classify_and_recommend（软降级永不阻断）
+    graph.add_edge("lookup_repair_wiki", "classify_and_recommend")
 
     # 固定边：classify_and_recommend → validate_decision
     graph.add_edge("classify_and_recommend", "validate_decision")

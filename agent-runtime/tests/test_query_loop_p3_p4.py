@@ -135,18 +135,22 @@ def test_arrears_overview_keeps_period_requirement_for_unpaid_bills():
 def test_catalog_exposes_new_tools_with_boolean_arguments():
     catalog = ToolCatalog.load()
     role001 = [t.id for t in catalog.for_role("ROLE-001")]
+    role002 = [t.id for t in catalog.for_role("ROLE-002")]
     role003 = [t.id for t in catalog.for_role("ROLE-003")]
     for tool_id in (BILLS, ARREARS, STANDARD, DASHBOARD, KNOWLEDGE):
         assert tool_id in role001
-    for tool_id in (BILLS, ARREARS, STANDARD):
+    for tool_id in (BILLS, ARREARS, STANDARD, KNOWLEDGE):
         assert tool_id in role003
-    assert DASHBOARD not in role003 and KNOWLEDGE not in role003
+    assert KNOWLEDGE in role002
+    assert DASHBOARD not in role002 and DASHBOARD not in role003
 
     dashboard = next(t for t in catalog.tools if t.id == DASHBOARD)
     assert dashboard.accepts({"includeActivity": True})
     assert not dashboard.accepts({"includeActivity": "true"})
     knowledge = next(t for t in catalog.tools if t.id == KNOWLEDGE)
     assert knowledge.accepts({"keyword": "装修押金", "limit": 5})
+    assert knowledge.accepts({"keyword": "装修押金", "limit": 5, "pageType": "POLICY"})
+    assert not knowledge.accepts({"keyword": "装修押金", "pageType": "INVALID"})
     assert not knowledge.accepts({"keyword": "", "limit": 5})
     assert not knowledge.accepts({"keyword": "   ", "limit": 5})
     assert not knowledge.accepts({"keyword": "装修押金", "limit": 11})
@@ -258,7 +262,7 @@ async def test_knowledge_long_snippet_survives_canonical_facts():
     ("role", "tool_id", "question"),
     [
         ("ROLE-003", DASHBOARD, "今天运营看板怎么样"),
-        ("ROLE-003", KNOWLEDGE, "制度里装修押金怎么规定"),
+        ("ROLE-002", DASHBOARD, "今天运营看板怎么样"),
         ("ROLE-002", BILLS, "查账单明细"),
     ],
 )

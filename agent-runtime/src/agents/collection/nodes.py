@@ -12,6 +12,7 @@ import logging
 import re
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, cast
 
@@ -23,6 +24,7 @@ from agents.collection.routing import (
 )
 from agents.collection.schemas import CollectionOutputSchemaV1, DecisionType
 from agents.collection.state import CollectionState
+from agents.internal_wiki import lookup_internal_wiki
 from model_gateway.client import StructuredGateway
 from model_gateway.schemas import ModelMessage, StructuredRequest
 from tool_client.schemas import (
@@ -37,7 +39,7 @@ from tool_client.tools import ToolExecutor
 
 logger = logging.getLogger("collection.nodes")
 
-PROMPT_VERSION = "col-v1"
+PROMPT_VERSION = "col-v2"
 SCHEMA_VERSION = "collection-output-schema-v1"
 
 
@@ -224,18 +226,57 @@ async def query_context(
         return {"context_status": "FAILED", "last_error_code": "CONTEXT_QUERY_FAILED"}
 
 
+_COLLECTION_PROMPT_PATH = Path(__file__).parent / "prompts" / "col-v2.txt"
+
+
+@lru_cache(maxsize=2)
+def _collection_system_prompt() -> str:
+    if _COLLECTION_PROMPT_PATH.exists():
+        return _COLLECTION_PROMPT_PATH.read_text(encoding="utf-8")
+    return "你是财务追缴助手。根据上下文判断最佳催缴动作。"
+
+
+async def lookup_collection_wiki(
+    state: CollectionState,
+    model_gateway: StructuredGateway,
+    tool_executor: ToolExecutor,
+) -> dict[str, Any]:
+    """P018 Phase 3：3.0 秒软超时单步检索 COLLECTION 受众 Wiki，失败静默降级不阻断催缴。"""
+    if state.get("context_status") != "SUCCESS":
+        return {
+            "wiki_context_pages": [],
+            "wiki_outcome": "SKIPPED_ERROR",
+            "wiki_page_ids": [],
+            "wiki_latency_ms": 0,
+            "current_node": "lookup_collection_wiki",
+        }
+
+    raw_message = str(state.get("raw_message", "")).strip() or "物业费催缴异议与恢复指引"
+    lookup = await lookup_internal_wiki(
+        audience="COLLECTION",
+        query_text=raw_message,
+        agent_run_id=state.get("agent_run_id", ""),
+        model_gateway=model_gateway,
+        tool_executor=tool_executor,
+    )
+    return {
+        "wiki_context_pages": lookup.pages,
+        "wiki_outcome": lookup.outcome,
+        "wiki_page_ids": lookup.page_ids,
+        "wiki_latency_ms": lookup.latency_ms,
+        "model_call_count": state.get("model_call_count", 0) + (1 if lookup.model_called else 0),
+        "current_node": "lookup_collection_wiki",
+    }
+
+
 async def model_identify(
     state: CollectionState,
     model_gateway: StructuredGateway,
 ) -> dict[str, Any]:
-    """模型识别决策（L2 写，受门禁约束）。"""
+    """模型识别决策（L2 写，受门禁约束；P018 Phase 3 注入只读 COLLECTION Wiki 指引）。"""
     logger.info("model_identify model_call_count=%d", state.get("model_call_count", 0))
 
-    prompt_path = Path(__file__).parent / "prompts" / "col-v1.txt"
-    if prompt_path.exists():
-        system_prompt = prompt_path.read_text(encoding="utf-8")
-    else:
-        system_prompt = "你是财务追缴助手。根据上下文判断最佳催缴动作。"
+    system_prompt = _collection_system_prompt()
 
     context_summary = json.dumps({
         "current_message": state.get("raw_message", ""),
@@ -243,6 +284,7 @@ async def model_identify(
         "active_tasks": state.get("active_tasks", []),
         "disputes": state.get("disputes", []),
         "promises": state.get("promises", []),
+        "wiki_reference_pages": state.get("wiki_context_pages", []),
     }, ensure_ascii=False)
 
     try:
@@ -447,7 +489,7 @@ async def suggest_recovery(
         }
 
     dispute = disputes[0]
-    dispute_id = str(dispute.get("id", ""))
+    dispute_id = str(dispute.get("disputeId") or dispute.get("id") or "")
     if not dispute_id:
         logger.error("争议数据缺少 ID 字段")
         return {

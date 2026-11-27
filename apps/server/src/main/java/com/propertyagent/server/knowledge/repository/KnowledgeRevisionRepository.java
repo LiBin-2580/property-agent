@@ -30,6 +30,13 @@ public interface KnowledgeRevisionRepository {
     /** 最近一个 SUPERSEDED 修订版（{@code DISABLED} 无草稿重发克隆源）。 */
     Optional<KnowledgeRevision> findLatestSuperseded(UUID tenantId, UUID communityId, UUID articleId);
 
+    /** 该页全部内容修订版列表，按 {@code version_no DESC} 排序（仅 ROLE-001）。 */
+    List<KnowledgeRevision> listRevisions(UUID tenantId, UUID communityId, UUID articleId);
+
+    /** 按主键读取该页指定修订版（仅 ROLE-001）。 */
+    Optional<KnowledgeRevision> findRevisionById(UUID tenantId, UUID communityId,
+                                                 UUID articleId, UUID revisionId);
+
     int countVersions(UUID tenantId, UUID communityId, UUID articleId);
 
     int maxVersionNo(UUID tenantId, UUID communityId, UUID articleId);

@@ -46,6 +46,12 @@ public class KnowledgePageBootstrapService {
     public KnowledgeRevision initializeDraft(KnowledgeArticle article, String summary,
                                              List<String> aliases, List<KnowledgeAudienceRule> rules,
                                              String sourceKind, UUID operatorId) {
+        return initializeDraft(article, summary, aliases, rules, sourceKind, operatorId, null);
+    }
+
+    public KnowledgeRevision initializeDraft(KnowledgeArticle article, String summary,
+                                             List<String> aliases, List<KnowledgeAudienceRule> rules,
+                                             String sourceKind, UUID operatorId, UUID sourceGapId) {
         String content = article.getContent();
         SectionSplitterService.SplitResult split = splitter.split(content);
         Instant now = Instant.now();
@@ -54,7 +60,7 @@ public class KnowledgePageBootstrapService {
                 article.getTitle(), summary, aliases == null ? List.of() : aliases,
                 article.getCategory(), content, split.h2Headings(),
                 SectionSplitterService.sha256Hex(content), KnowledgeRevision.STATUS_DRAFT, sourceKind,
-                null, null, null, null, null, null, null, operatorId, now, now);
+                null, null, sourceGapId, null, null, null, null, null, operatorId, now, now);
         revisions.insertVersion(revision);
         revisions.insertSections(article.getTenantId(), article.getCommunityId(),
                 revision.id(), split.sections());

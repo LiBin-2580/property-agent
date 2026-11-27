@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.78
+version: 1.4.80
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -480,7 +480,7 @@ T03 用财务和客服实际登录：检查同一责任人多套房、未来到�
 
 同终点派单验证从工作台到指定工单和维修员待确认，有人／无人／无工单分开，禁止提交派单。记录真人与自动化的不同证据。多小区发布演练统计受理、零外发拒绝、在途排空和恢复时长，验证用途被撤销或上游回执未知时绝不转旧实例重试。
 
-**T04.1 分期验收口径。** 缩小演示的实际覆盖见[本地验收记录](reviews/P017-T04.1/reduced-demo-acceptance.md)，完整三期见[实施计划](plans/active/p017-t041-full-delivery.md)。
+**T04.1 分期验收口径。** 缩小演示的实际覆盖见[本地验收记录](reviews/P017-T04.1/reduced-demo-acceptance.md)，完整三期见[实施计划](plans/completed/p017-t041-full-delivery.md)。
 
 **P017-T05 审计/审批只读查询（AC-061）。** 越权负向：ROLE-003 提议 `ops.audit.query` 返回 `TOOL_DENIED` 且无读取；参数提交 `tenantId`/`actorId`/`role`/`view=all` 或请求 `businessDomain=SECURITY` 返回 422/`REJECTED`；提议 `ops.approval.approve` 等未注册写 ID 在 Runtime 即 `REJECTED` 且无网络调用；会话中途撤权读取后 `recheck` 失败本轮不返回结果；跨租户/跨小区 RLS 空结果。可见性等价 golden：同一账号、同一时间窗与同一域集合下工具 `total` 与 `/admin/audit-events`、`/admin/approvals` 列表计数一致（审计工具强制排除 SECURITY 域且缺省窗口为最近 24 小时，对照时必须显式对齐时间窗；含 ROLE-003 域裁剪与 SECURITY 非管理员仅本人样本）。目录兼容：Java 与 Runtime digest 一致，运行中旧轮旧 digest 继续完成、重启后重提交按 409 fail-closed 拒绝，升级后历史锚点仅匹配 v2。固定 eval 新增审计/审批各 ≥3 条合成用例（含超范围不编造、澄清、零结果口径），当前由 Python 确定性契约测试消费，尚未接入 `agent_eval.runner` 的真实模型 suite。Playwright 覆盖工作对话审计正向步骤；审批正向与写动作拒绝由 Python/Java 定向测试覆盖。测试映射 TEST-AGT-005（Python queryloop ops）、TEST-AGT-006（Java 目录/工具控制器）、TEST-WEB-AGT（Playwright 审计用例）。
 **P017-T06 审计异常处置只读查询（AC-062）。** 越权负向：ROLE-003 提议 `ops.audit_exception.query` 返回 TOOL_DENIED 且零读取；参数提交 `tenantId`/`actorId`/`assigneeActorId`/非法枚举返回 422/REJECTED；提议 `ops.audit_exception.claim/close/reassign/reopen` 在 Runtime 即 REJECTED 且无网络调用；中途撤权 recheck 失败；跨租户/跨小区 RLS 空结果。可见性：真实 PostgreSQL 断言工具 total = 页面 total − SECURITY 源事件数，白名单字段严格一致且不含人员 UUID/姓名、reason、version、源事件 payload；SECURITY 源事件的 caseId 不出现在工具结果。目录兼容：Java/Runtime digest 一致，v1/v2 历史抽屉可回看、旧目录追问 403/404 fail-closed。B4 回归：含追问词的非业务问题（如「再看看工单」）落确定性能力引导而非 INVALID_MODEL_OUTPUT。固定 eval 新增异常处置 ≥4 条。测试映射 TEST-AGT-007（Python test_query_loop_ops_exception）、TEST-AGT-008（Java StaffToolCatalogTest/StaffFinanceToolControllerTest/FinanceChatIntegrationTest）。
@@ -657,4 +657,14 @@ T03 用财务和客服实际登录：检查同一责任人多套房、未来到�
 - `TEST-AGENT-002`（P018 扩充）：按 §12.1 覆盖客服两步式 LLM Wiki 导航、`RunQuotaTracker` 接线、`reply-message` TOCTOU `409 KNOWLEDGE_EVIDENCE_INVALID` → `create_work_item`、强类型 `AgentReplySource` 业主端裁剪、`knowledge_gap_occurrence` 交错重试真幂等与 PII 脱敏/200 上限/90 天归档，以及 ≥100 条评测集 `Recall@3 ≥ 90%`、`Precision@1 ≥ 85%`、忠实度 100%。评测集与 harness 固定在 `tests/agent_eval/wiki_retrieval/`（30 页/107 题），运行与结果口径见 [P018 检索评测记录](reviews/P018/retrieval-eval.md)；mock 基线不得作为模型质量或门槛 PASS 证据。
 - 2026-11-26：v1.4.76，P018 Phase 0 传播——更新 `TEST-KB-002` 与 `TEST-AGENT-002` 替代条款，新增 `TEST-KB-004`/`TEST-KB-005` 验收口径（仅更新测试规格，未运行）。
 - 2026-11-26：v1.4.77，P018 Phase 1 Ticket 03 实施——`TEST-AGENT-002` 主条款补齐 `usedSectionIds` 边界、系统截取 `snippet`（≤300 字）、客服 `RunQuotaTracker` `calls=4`/`input=16000` 超限降级、`AGENT_PAUSED`/`HUMAN_TAKEOVER` 不重复建单与 `knowledgeGapReason` 传递口径；Python 单测已按新口径通过（见 CURRENT P018 条目）。
+- `TEST-KB-006`（P018 Phase 2 树、修订版回滚与双向链接）：真实 PostgreSQL（`application_role` + FORCE RLS）验证 `GET /knowledge/tree` 500 上限与 `ROLE-002/003` 活角色过滤及隐藏 `workingVersionStatus`；回滚仅允许 `SUPERSEDED` 目标（含 `DISABLED` 重发）、保留当前 `audiences/slug/page_type`、90 天归档历史引用不二次阻断、存在活跃草稿返 `409 WORKING_REVISION_EXISTS`、记录 `AuditEvent`；双向链接 `ROLE-002/003` 隐藏无权/草稿对端存在性、`SUPERSEDES`/`PREREQUISITE` 成环返 `409 LINK_CYCLE_CONFLICT`、`PROPOSED` 拒绝置 `REJECTED`、`ACTIVE` 删除物理清除、手动重建激活旧 `REJECTED` 行。
+- `TEST-KB-007`（P018 Phase 2 缺口复发、`GAP_TO_FAQ` 与手工闭环）：真实 PostgreSQL 验证 `V52`（`knowledge_curation_job_gap` FORCE RLS + `source_gap_id` 双域外键）；`RESOLVED`/`ARCHIVED` 缺口复发受 200 上限保护自动重开 `OPEN`，`IGNORED` 保持静默且支持手动恢复；`GAP_TO_FAQ` 缺经理要点 400、外发关闭 403、1 作业最多落 1 篇 FAQ 提案，批准发布同事务将关联 `OPEN` 缺口置 `RESOLVED` 并回填 `resolved_article_id`（退回保持 `OPEN`）；手工 `sourceGapId` 草稿发布同事务自动 `RESOLVED`。
+- `TEST-KB-008`（P018 Phase 2 检索调试沙盒零副作用与隔离）：验证仅 `ROLE-001` 可调用（`002/003` 403）、`OWNER` 视角完整两步 Dry-Run（含单级与 `CATEGORIES_REQUIRED` 两级目录、`NO_MATCH`/`INSUFFICIENT`/只读证据复核诊断）、执行前后 `conversation`/`message`/`work_item`/`knowledge_gap`/`knowledge_gap_occurrence`/`agent_run` 行数零变化且恰新增 1 条 `AuditEvent`、5 次/分钟与 50 次/日限流 429、Python 沙盒复用独立故障域且 P017 `deployment_proof` 回归通过。
+- `TEST-KB-009`（P018 Phase 2 前端一致预览、Diff 与 Playwright 工作台 E2E）：Java 与 Web Vitest 共享 Golden Fixture 断言 `SectionSplitter` 100% 一致；纯 TS 段落级 LCS Diff 与零 `v-html` 防 XSS 单测全绿；Playwright 工作台 E2E 覆盖左侧树切换与筛选、实时章节预览、双向链接增删审批、修订版 Diff 与回滚、缺口转 FAQ、沙盒 Dry-Run 与 `ROLE-002/003` 权限隔离。
 - 2026-11-27：v1.4.78，P018 Phase 1 Ticket 07——登记 Wiki 检索评测集/harness 路径（30 页、107 题、`Recall@3`/`Precision@1`/无答案识别/忠实度）并明确 mock 基线不得作为模型质量证据；真实模型评测待具备模型网关配置的环境执行。
+- 2026-11-27：v1.4.79，P018 Phase 2 设计收敛传播——新增 `TEST-KB-006`～`TEST-KB-009`（树/回滚/链接、缺口复发与 `GAP_TO_FAQ`、沙盒零副作用、Java/TS Golden 与工作台 Playwright E2E 验收口径，均待实施后执行）。
+- `TEST-KB-010`（P018 Phase 3 员工助手 `kb.article.search` 升级与 `staff-query-tools-v7`）：真实 PostgreSQL 验证 `ROLE-001/002/003` 按库内活角色 `WikiScope` 检索已发布修订版与章节（命中 `title/summary/aliases/headings/section` 并返回 `pageType/revisionNo/sectionHeading/sectionAnchor`、不含正文全文与草稿/无权页）；`internal_wiki_outbound_enabled=false` 时自动降级仅查 `OWNER` 并返回 `internalWikiExcluded=true` 与规范提示；`V1`～`V6` 历史抽屉兼容与 `deployment_proof` 校验通过。
+- `TEST-KB-011`（P018 Phase 3 维修/追缴单步轻量 Wiki 接入、软降级与红线）：验证 `ToolWhitelist` 扩至 `WORK_ORDER`/`COLLECTION` 且服务端按 `agentType` 推导 `{REPAIR}`/`{COLLECTION}` 零跨受众泄漏；外发关闭返 `200 + skippedReason: INTERNAL_WIKI_OUTBOUND_DISABLED` 且无失败告警；服务端强制 2 页/4,000 字与 `FLAT` 超限 `BUDGET_EXCEEDED`；Python `RunQuota(calls=4/input=12000)` + 主决策预留安全垫 + 3.0s 硬墙钟软超时（超时/空目录/报错/超额静默降级并记 `wikiOutcome`）；维修修复 `description=""` 传参且 L3 清单与自动派单 8 条件不可被 Wiki 覆盖；追缴保留 D30 确定性模板、`record-payment-promise` 确定性回执、L2 审批与零减免承诺；不向 `knowledge_gap` 写维修/追缴未命中。
+- `TEST-KB-012`（P018 Phase 3 多受众检索调试沙盒与文案对齐）：验证仅 `ROLE-001` 可调用、`OWNER` 向后兼容、`STAFF`/`REPAIR`/`COLLECTION` 在外发关闭时返 `403 EXTERNAL_SEND_DISABLED`、开启后按生产真实检索链路演练（`STAFF` `simulateRole=ROLE-002/003` 活角色隔离、`REPAIR`/`COLLECTION` 无客服试答、物理零业务表写入与限流审计）；验证 `KnowledgeBasePage.vue` 内部外发开关说明文案更新与 `StaffFinanceChatPage` 对 `ROLE-002/003` 暴露「制度检索」。
+- `TEST-KB-013`（P018 Phase 3 多 Agent Eval 与全量门禁）：新增员工助手、维修与追缴固定 Eval 套件（CI 确定性 mock 全绿 + 1 次真实 `deepseek-flash` 端到端冒烟记录）；全量 `npm run verify`、`npm run verify:security`、Level C 双轴独立代码 Review PASS 与负责人端到端验收 PASS。
+- 2026-11-27：v1.4.80，P018 Phase 3 设计收敛传播——新增 `TEST-KB-010`～`TEST-KB-013`（员工助手 `v7`、维修/追缴 3.0s 软降级与 L3/L2 红线、多受众沙盒与多 Agent Eval 验收口径，均待实施授权后执行）。

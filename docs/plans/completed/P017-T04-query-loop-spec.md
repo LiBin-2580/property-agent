@@ -1,15 +1,17 @@
 ---
 title: P017-T04 员工查询 Loop Agent 设计 Spec
 plan_id: P017-T04
-status: Review
+status: Archived
 owner: 李彬
 created_at: 2026-11-21
-last_updated: 2026-11-21
+last_updated: 2026-11-27
 related_documents:
-  - docs/plans/active/P017-unified-model-gateway.md
+  - docs/plans/completed/P017-unified-model-gateway.md
   - docs/07-ai-agent-spec.md
   - docs/02-v1-prd.md
----
+---> **归档记录（2026-11-27）**：本计划对应交付已完成，经负责人确认收口并归档；最终状态、验证证据与遗留项以 [docs/CURRENT.md](../../CURRENT.md)、关联 `docs/reviews/` 材料和 Git 历史为准，不再作为活跃计划维护。
+
+
 
 # P017-T04 员工查询 Loop Agent — 设计 Spec（v3 · Review）
 

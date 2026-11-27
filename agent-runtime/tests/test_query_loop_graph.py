@@ -537,6 +537,7 @@ def test_multi_role_union_exposes_both_roles_tools():
         "fin.charge_standard.query",
         "fin.collection.tasks",
         "ops.approval.query",
+        "kb.article.search",
         "wo.work_order.overview",
         "cs.conversation.overview",
     ]

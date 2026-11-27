@@ -256,10 +256,11 @@ class WikiIndexCategoryItem(BaseModel):
 
 
 class WikiIndexResponse(BaseModel):
-    """wiki-index 响应；FLAT 超预算时 mode=CATEGORIES_REQUIRED。"""
+    """wiki-index 响应；超预算时客服返 CATEGORIES_REQUIRED、内部 Agent 返 BUDGET_EXCEEDED。"""
 
-    mode: Literal["FLAT", "CATEGORIES_REQUIRED", "CATEGORY_PAGES"]
+    mode: Literal["FLAT", "CATEGORIES_REQUIRED", "CATEGORY_PAGES", "BUDGET_EXCEEDED", "SKIPPED"]
     totalPages: int
+    skippedReason: str | None = None
     pages: list[WikiIndexPageItem] = Field(default_factory=list)
     categories: list[WikiIndexCategoryItem] = Field(default_factory=list)
 
@@ -297,10 +298,11 @@ class WikiReadPageItem(BaseModel):
 
 
 class WikiReadPagesResponse(BaseModel):
-    """wiki-read-pages 响应；truncated 表示命中 12,000 字硬上限。"""
+    """wiki-read-pages 响应；truncated 表示命中字符硬上限（客服 12,000 / 维修追缴 4,000）。"""
 
     pages: list[WikiReadPageItem] = Field(default_factory=list)
     truncated: bool = False
+    skippedReason: str | None = None
 
 
 # ==================== 工具风险级别 ====================

@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 产品设计
 status: Active
-version: 1.1.69
+version: 1.1.71
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-11-26
+last_updated: 2026-11-27
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 信息架构与导航
@@ -593,5 +593,17 @@ CSV 仅含批准白名单列（任务、账单编号/费用类型/未缴金额/�
   2. 编辑器支持 Markdown 正文、摘要、别名、受众/角色勾选（向 `OWNER` 开放或放宽 `STAFF.allowed_roles` 强制弹窗二次确认并提示将写入差量审计），`ROLE-001` 手工草稿可直接发布；编辑已发布页面不中断当前已发布内容展示；
   3. 仅 `ROLE-001` 可见的「外发安全开关」设置区（控制 `curation_outbound_enabled` / `internal_wiki_outbound_enabled`，明确外发风险说明与乐观锁冲突刷新）；
   4. 极简「AI 编译入库与待审列表」：支持从导入文档或粘贴原始文本发起异步编译 → 轮询/刷新展示作业状态、逐页提案、`CONFLICT_SKIPPED` 冲突提示、来源引用落地核验状态（未核验时阻断一键批准，提供编辑修正/删除引用/带原因审计覆写入口）与 PII/动态业务事实告警 → 逐页批准发布、原地微调后发布或退回。
-- **Phase 2 完整 Wiki 工作台**：左侧分类/受众页面树 + 实时章节切分预览 + 双向链接视图、可视化段落级 Diff 与历史回滚中心、脱敏知识缺口一键转 FAQ、ROLE-001 检索调试沙盒（限当前双域且写审计）。
-- 2026-11-26：v1.1.69，P018 Phase 0 传播——更新 `PAGE-KB-001` 权限边界、Phase 1 最小 AI 编译/外发/审核闭环与 Phase 2 完整工作台规划（[P018 Spec](plans/active/P018-llm-wiki-knowledge-spec.md)）。
+- **Phase 2 完整 Wiki 工作台（2026-11-27 已定稿，见 [P018 Phase 2 Spec](plans/completed/P018-phase2-workbench-spec.md)）**：
+  1. `/admin/knowledge` 升级为左右分栏工作台：左侧轻量页面树（`GET /knowledge/tree`，上限 500 节点，支持按分类/受众切换与筛选）；右侧知识页工作区（正文与安全结构化章节预览、双向链接、修订版历史与回滚）；工作台顶栏分段入口承载 `ROLE-001` 专属能力（AI 编译与待审、知识缺口中心、检索调试沙盒、外发开关）；`/admin/knowledge/compare` 保持独立不变；
+  2. `ROLE-002/003` 严格只读左侧授权已发布树、右侧已发布正文/章节目录与对端同样有权的 `ACTIVE` 双向链接，隐藏工作草稿、历史回滚、缺口、沙盒、编译与外发区；
+  3. 零新增 npm 依赖：编辑区提供实时章节切分预览（纯 TS 镜像 Java `SectionSplitter`，零 `v-html`）与段落级 LCS Diff（复用于修订版历史中心任意两版对比及 AI 编译待审弹窗“已发布 vs 提案”对比）；
+  4. 历史回滚中心仅允许对 `SUPERSEDED` 历史修订版执行「回滚并发布」（主路径）或「回滚为草稿」，遇活跃工作修订版提示 `409` 先处置不静默覆盖，保持页面当前受众/slug/类型不变；
+  5. 脱敏知识缺口中心（仅 `ROLE-001`）支持筛选/忽略/恢复/关联已有页、勾选 1～10 条同受众 `OPEN` 缺口 + 必填经理答复要点发起 `GAP_TO_FAQ`（批准发布同事务自动 `RESOLVED`）以及外发关闭时的手工转草稿兜底；
+  6. 检索调试沙盒（仅 `ROLE-001`，Phase 2 锁定 `OWNER` 视角）支持输入测试问题执行完整两步 Dry-Run 并展示目录模式、候选页/理由、1 跳提示、章节原文引用、试答与只读证据复核态及分阶段耗时，物理零会话/工单/缺口副作用。
+- 2026-11-26：v1.1.69，P018 Phase 0 传播——更新 `PAGE-KB-001` 权限边界、Phase 1 最小 AI 编译/外发/审核闭环与 Phase 2 完整工作台规划（[P018 Spec](plans/completed/P018-llm-wiki-knowledge-spec.md)）。
+- 2026-11-27：v1.1.70，P018 Phase 2 设计收敛传播——细化 `PAGE-KB-001` 左右分栏工作台、角色只读边界、零依赖实时预览与段落 Diff、回滚/缺口双轨/沙盒交互规格（[P018 Phase 2 Spec](plans/completed/P018-phase2-workbench-spec.md)）。
+- **Phase 3 多 Agent 扩展与沙盒多受众（2026-11-27 已定稿，见 [P018 Phase 3 Spec](plans/completed/P018-phase3-multi-agent-spec.md)，待实施授权）**：
+  1. 工作对话页复用 T07 `availableTools`，在目录升至 `staff-query-tools-v7` 后自动对 `ROLE-002/003` 暴露「制度检索」能力标签、步骤名与示例问句；回答沿用规范文本摘要，展示修订版号、章节标题、非实时数据声明与 `internalWikiExcluded`（内部外发关闭降级提示），不新建独立引用弹窗；
+  2. `PAGE-KB-001` 检索调试沙盒（仅 `ROLE-001`）扩展支持 `OWNER / STAFF / REPAIR / COLLECTION` 受众切换（`STAFF` 支持 `simulateRole: ROLE-001/002/003`），非 `OWNER` 视角受 `internal_wiki_outbound_enabled` 约束（关闭返回 `403` 并引导至外发开关），按各受众生产真实检索链路展示诊断（`REPAIR`/`COLLECTION` 展示选页与注入章节预览而不套用客服试答）；
+  3. 修正 `PAGE-KB-001` 中 `internal_wiki_outbound_enabled` 说明文案，明确其控制非 `OWNER` 内部受众知识是否允许外发给外部模型。
+- 2026-11-27：v1.1.71，P018 Phase 3 设计收敛传播——同步工作对话 `ROLE-002/003` 制度检索暴露口径、`PAGE-KB-001` 沙盒多受众交互与外发开关说明文案（[P018 Phase 3 Spec](plans/completed/P018-phase3-multi-agent-spec.md)）。
