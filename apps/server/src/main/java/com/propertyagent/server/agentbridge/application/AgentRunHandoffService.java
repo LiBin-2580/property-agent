@@ -68,6 +68,54 @@ public class AgentRunHandoffService {
         }
     }
 
+    /**
+     * 已验证的 Run 源消息 ID（知识缺口样本来源）。
+     *
+     * <p>先复核 {@code payload.conversationId} 与请求对话一致，再返回
+     * {@code payload.messageId}；缺字段时按载荷不可用处理，绝不猜测。</p>
+     */
+    @Transactional(readOnly = true)
+    public UUID sourceMessageId(ToolContext context, UUID conversationId) {
+        assertConversationSourceBinding(context, conversationId);
+        Map<String, Object> payload = parsePayload(requireRun(context).getPayload());
+        Object messageId = payload.get("messageId");
+        if (messageId == null) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
+                    "原始 Agent Run 载荷缺少源消息");
+        }
+        try {
+            return UUID.fromString(messageId.toString());
+        } catch (IllegalArgumentException failure) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
+                    "原始 Agent Run 载荷的源消息无效");
+        }
+    }
+
+    /**
+     * 辅助观测用：尽力读取已验证 Run 的源消息 ID；缺失或非法时返回 empty，不抛业务异常。
+     *
+     * <p>不加事务注解：由调用方事务内直接读取，避免校验失败的异常穿过事务代理
+     * 把已完成的建单/转人工标记为 rollback-only。</p>
+     */
+    public java.util.Optional<UUID> findSourceMessageId(ToolContext context, UUID conversationId) {
+        if (conversationId == null) {
+            return java.util.Optional.empty();
+        }
+        Map<String, Object> payload = parsePayload(requireRun(context).getPayload());
+        if (!conversationId.toString().equals(String.valueOf(payload.get("conversationId")))) {
+            return java.util.Optional.empty();
+        }
+        Object messageId = payload.get("messageId");
+        if (messageId == null) {
+            return java.util.Optional.empty();
+        }
+        try {
+            return java.util.Optional.of(UUID.fromString(messageId.toString()));
+        } catch (IllegalArgumentException failure) {
+            return java.util.Optional.empty();
+        }
+    }
+
     private AgentRun requireSourceBinding(ToolContext context, UUID conversationId, UUID messageId) {
         AgentRun run = requireRun(context);
         Map<String, Object> payload = parsePayload(run.getPayload());

@@ -140,6 +140,15 @@ public class SecurityConfig {
                         // create/update/publish/disable 仅 ROLE-001
                         .requestMatchers(HttpMethod.POST, "/api/v1/knowledge/documents/import")
                         .hasAuthority("ROLE-001")
+                        // P018 待编译来源上传与小区级外发安全开关：仅 ROLE-001
+                        .requestMatchers(HttpMethod.POST, "/api/v1/knowledge/curation-sources")
+                        .hasAuthority("ROLE-001")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/knowledge/curation-jobs")
+                        .hasAuthority("ROLE-001")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/knowledge/curation-jobs/*")
+                        .hasAuthority("ROLE-001")
+                        .requestMatchers("/api/v1/knowledge/outbound-settings")
+                        .hasAuthority("ROLE-001")
                         .requestMatchers(HttpMethod.GET, "/api/v1/knowledge/articles",
                                 "/api/v1/knowledge/articles/**")
                         .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003")

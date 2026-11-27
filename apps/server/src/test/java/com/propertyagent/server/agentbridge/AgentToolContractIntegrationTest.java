@@ -64,11 +64,26 @@ class AgentToolContractIntegrationTest {
     }
 
     @Test
-    void m4Tools_knowledgeSearch_registered() {
-        assertTrue(toolWhitelist.isRegistered("knowledge-search"));
-        ToolWhitelist.ToolSpec spec = toolWhitelist.get("knowledge-search").orElseThrow();
+    void p018Tools_knowledgeSearchRetired() {
+        assertFalse(toolWhitelist.isRegistered("knowledge-search"), "旧 knowledge-search 已下线");
+    }
+
+    @Test
+    void p018Tools_wikiIndexRegisteredForCustomerServiceOnly() {
+        assertTrue(toolWhitelist.isRegistered("wiki-index"));
+        ToolWhitelist.ToolSpec spec = toolWhitelist.get("wiki-index").orElseThrow();
         assertEquals("L1", spec.riskLevel());
         assertFalse(spec.writable());
+        assertEquals(Set.of("CUSTOMER_SERVICE"), spec.allowedAgentTypes());
+    }
+
+    @Test
+    void p018Tools_wikiReadPagesRegisteredForCustomerServiceOnly() {
+        assertTrue(toolWhitelist.isRegistered("wiki-read-pages"));
+        ToolWhitelist.ToolSpec spec = toolWhitelist.get("wiki-read-pages").orElseThrow();
+        assertEquals("L1", spec.riskLevel());
+        assertFalse(spec.writable());
+        assertEquals(Set.of("CUSTOMER_SERVICE"), spec.allowedAgentTypes());
     }
 
     @Test
@@ -171,9 +186,10 @@ class AgentToolContractIntegrationTest {
     // ==================== 工具总数验证 ====================
 
     @Test
-    void totalRegisteredTools_is14() {
+    void totalRegisteredTools_is15() {
         Set<String> allTools = toolWhitelist.getAllToolNames();
-        assertEquals(14, allTools.size(), "应注册 14 个工具（4 M4 + 5 M5 + 5 M7）");
+        // P018：旧 knowledge-search 下线，新增 wiki-index / wiki-read-pages。
+        assertEquals(15, allTools.size(), "应注册 15 个工具（3 M4 + 2 P018 + 5 M5 + 5 M7）");
     }
 
     // ==================== 人工专属动作不存在 Agent 工具端点 ====================

@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 领域模型
 status: Active
-version: 1.1.40
+version: 1.1.41
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-11-25
+last_updated: 2026-11-26
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 领域实体、关系与术语
@@ -52,9 +52,16 @@ related_documents:
 | `ENTITY-PROP-003` | OwnerContact | 业主联系人资料，可关联一个或多个业主账号。 |
 | `ENTITY-PROP-004` | PropertyOwnerBinding | 房屋与业主账号的时态关系，包含是否主要缴费责任人及生效期间。 |
 | `ENTITY-IMP-001` | ImportBatch | 一次 Excel 上传、校验、确认与结果。 |
-| `ENTITY-KB-001` | KnowledgeArticle | 知识库条目，只有已发布版本可用于自动回答。 |
-| `ENTITY-KB-002` | KnowledgeDocumentSource | 一次知识文件导入的非正文来源元数据，关联一条由该文件创建的 DRAFT KnowledgeArticle；记录 Tenant/Community、文件格式与摘要哈希、导入人/时间、来源标识及原件留存截止点。原件对象与长期保留的非敏感元数据分开管理；物理模型已定稿（2026-10-11，System Design §11.3）。 |
+| `ENTITY-KB-001` | KnowledgeArticle（知识页 / Knowledge Page） | 知识页身份、路由标识（`slug`）、类型、受众、乐观锁版本（Lock Version）与当前发布修订版指针；只有当前 `PUBLISHED` 内容修订版可用于自动回答。 |
+| `ENTITY-KB-002` | KnowledgeSourceDocument（原 KnowledgeDocumentSource，P018 1:N 升级） | 一份导入文档或粘贴原始文本的来源实体（`knowledge_source_document`），通过 `knowledge_article_source_link` 与多张知识页建立 1:N 关联；承担唯一 90 天原件二进制与有界解析纯文本（`extracted_text`）清理权威，期满保留非敏感元数据、摘要哈希与审计。 |
 | `ENTITY-KB-003` | KnowledgeImportCredential | 一次知识文件导入的处理凭据，承担该入口专用幂等（claim、24 小时重放、异载荷冲突）、处理状态（PROCESSING/COMPLETED/FAILED）与失败对象补偿（预分配对象键、claim 令牌与过期、待补偿标记）；不与其他写入口共用幂等记录。未完成补偿的凭据不随 24 小时到期删除；物理模型已定稿（2026-10-11，System Design §11.3）。 |
+| `ENTITY-KB-004` | KnowledgeArticleVersion（内容修订版 / Revision） | 知识页不可变内容快照（标题、摘要、别名、分类、Markdown 正文、H2 标题列表与内容哈希），状态 `DRAFT/IN_REVIEW/PUBLISHED/SUPERSEDED/REJECTED`，由数据库触发器保证已发布/已替代态不可变。 |
+| `ENTITY-KB-005` | KnowledgeSection（章节 / Section） | 按确定性规则从修订版 Markdown 切分出的最小检索、引用与核验单元，维护 `heading_path` 与同修订版唯一 `anchor`。 |
+| `ENTITY-KB-006` | KnowledgeArticleAudience | 知识页受众集合（`OWNER/STAFF/REPAIR/COLLECTION`）及 `STAFF` 专属 `allowed_roles` 白名单（`NULL`/空数组默认仅 `ROLE-001` 可见）。 |
+| `ENTITY-KB-007` | KnowledgeLink | 知识页间关系（`RELATED/PREREQUISITE/SUPERSEDES/SEE_ALSO`），带提案生命周期 `PROPOSED/ACTIVE/REJECTED`；`SUPERSEDES` 方向锁定为新页→旧页，`PREREQUISITE` 为当前页→前置页。 |
+| `ENTITY-KB-008` | KnowledgeCitation | 内容修订版/章节的来源引用与落地核验记录；`source_archived` 由 `KnowledgeSourceDocument.cleanup_status='DELETED'` 派生。 |
+| `ENTITY-KB-009` | KnowledgeCurationJob & KnowledgeOutboundSetting | LLM 异步编译作业（`idem_key` + 90 秒可续约租约 + 逐页提案与 `CONFLICT_SKIPPED` 记录）与小区级外发安全开关（默认全关，双点 `403 EXTERNAL_SEND_DISABLED`）。 |
+| `ENTITY-KB-010` | KnowledgeGap & KnowledgeGapOccurrence | 客服未命中/依据不足转人工的脱敏缺口聚合与按 `(tenant_id, community_id, agent_run_id)` 唯一的每 Run 幂等发生记录（单小区 `OPEN` 上限 200，超 90 天自动归档）。 |
 | `ENTITY-CS-001` | Conversation | 业主与物业围绕一个或多个诉求的对话容器。 |
 | `ENTITY-CS-002` | Message | 不可变原始消息，记录发送方、渠道、时间与关联对象。 |
 | `ENTITY-CS-003` | Intent | Agent 或人工确认的意图，可一条消息对应多个意图。 |
@@ -111,9 +118,12 @@ related_documents:
 - `READY → CONFIRMED`：仅经理确认；整批写入成功后完成。
 - 任一写入失败进入 `FAILED`，不得留下部分业务数据。
 
-### `STATE-KB-001` 知识条目
+### `STATE-KB-001` 知识页与内容修订版（P018 升级，2026-11-26）
 
-`DRAFT → PUBLISHED → DISABLED`；`DISABLED → PUBLISHED` 必须产生新发布事件。只有 `PUBLISHED` 可作为 Agent 自动回答依据。
+- **规范术语**：统一区分 **知识页（Knowledge Page / `knowledge_article`）**、**内容修订版（Revision / `knowledge_article_version`）**、**章节（Section / `knowledge_section`）** 与 **乐观锁版本（Lock Version / `knowledge_article.version`）**。
+- **知识页级**：`DRAFT → PUBLISHED → DISABLED`；`DISABLED → PUBLISHED` 必须产生并发布新内容修订版（当 `DISABLED` 无活跃工作修订版时，`publishKnowledgeArticle` 原子克隆最新 `SUPERSEDED` 为 `version_no + 1` 并发布以保持向后兼容）。
+- **内容修订版级**：`ROLE-001` 手工草稿（`MANUAL/IMPORT/ROLLBACK`）允许 `DRAFT → PUBLISHED` 直接发布；`LLM_DRAFT` 强制 `IN_REVIEW → PUBLISHED`（服务端拦截未核验引用 `409 UNVERIFIED_CITATION`）；退回/丢弃置 `REJECTED`（不可直接发布，且禁止丢弃从未发布页面的唯一草稿）。
+- **核心不变量（I1～I9）**：每页至多 1 个 `PUBLISHED` 修订版（I1）与至多 1 个活跃工作修订版 `DRAFT/IN_REVIEW`（I2，LLM 策展遇冲突标 `CONFLICT_SKIPPED`）；`article.status='PUBLISHED'` 当且仅当 `published_version_id IS NOT NULL`（I3）且双域复合外键指向同页修订版（I4）；发布按锁页→旧版置 `SUPERSEDED`→新版置 `PUBLISHED`→更新指针与投影列→递增 `Lock Version` 顺序执行（I5）；停用同事务将旧发布版置 `SUPERSEDED` 并将并发活跃工作草稿置 `REJECTED(ARTICLE_DISABLED)`（I6）；数据库 `BEFORE UPDATE` 触发器锁死 `PUBLISHED/SUPERSEDED` 不可变（I7）；草稿操作绝不递增 `Lock Version`、严禁调用 `articleMapper.updateById()`，显式替代旧假设 2 并保护制度对照不误报 409（I8）；受众扩大至 `OWNER` 或放宽 `STAFF.allowed_roles` 仅限 `ROLE-001`、二次确认并写差量审计（I9）。完整 12 行状态转移表见 [P018 Spec §4.2](plans/active/P018-llm-wiki-knowledge-spec.md#42-状态机完整转移表与不变量i1i9) 与 `ADR-025`。
 
 ### `STATE-CS-001` 对话控制
 
@@ -438,6 +448,7 @@ V45 的会话与消息绑定同域原轮，沿用原创建时间。新消息按�
 - 2026-11-24：v1.1.38，新增 P017-T06 审计异常处置工具与 INV-023（白名单子集、排除 SECURITY 源事件、写动作永不注册），目录升级 v3。
 - 2026-11-25：v1.1.39，新增 P017-T08 客服工单/会话只读工具、Migration V48 `loop_roles` 与 INV-024（多角色并集、全角色存续校验）。
 - 2026-11-25：v1.1.40，新增 P017-T09/T10 财务明细、运营看板与制度检索只读工具，目录升级 v5/v6，明确白名单、null 指标与写动作永不注册。
+- 2026-11-26：v1.1.41，P018 Phase 0 传播——升级 `ENTITY-KB-001/002`、新增 `ENTITY-KB-004`～`010`，升级 `STATE-KB-001` 为知识页/不可变修订版双状态机与不变量 I1～I9（[P018 Spec](plans/active/P018-llm-wiki-knowledge-spec.md)、`ADR-024/025`）。
 
 ## 14.b 收款趋势读取口径（2026-10-13）
 

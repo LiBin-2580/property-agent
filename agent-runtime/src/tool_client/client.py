@@ -116,12 +116,16 @@ class ToolClient:
                     status_code=response.status_code,
                 ) from exc
 
-        # 错误映射
+        # 错误映射（ProblemDetail 的稳定 code 优先于 detail 文案）
         detail = ""
+        problem_code: str | None = None
         try:
             error_body = response.json()
-            detail = error_body.get("detail", "") or error_body.get("message", "")
+            if isinstance(error_body, dict):
+                detail = str(error_body.get("detail", "") or error_body.get("message", "") or "")
+                raw_code = error_body.get("code")
+                problem_code = raw_code if isinstance(raw_code, str) else None
         except Exception:
             detail = response.text[:200]
 
-        raise map_http_error(response.status_code, detail)
+        raise map_http_error(response.status_code, detail, problem_code)

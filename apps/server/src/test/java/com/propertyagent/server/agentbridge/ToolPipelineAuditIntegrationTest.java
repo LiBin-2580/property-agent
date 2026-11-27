@@ -232,10 +232,10 @@ class ToolPipelineAuditIntegrationTest {
     @Test
     void executorFailure_writesOneFailureAudit() {
         // 使用只读工具（跳过 ControlGate），executor 抛 RuntimeException → FAILURE
-        var request = new AgentToolController.KnowledgeSearchRequest("test", 5);
+        var request = new AgentToolController.AgentContextQueryRequest(UUID.randomUUID());
 
         assertThrows(Exception.class, () ->
-                toolPipeline.run(toolContext, "knowledge-search", request,
+                toolPipeline.run(toolContext, "query-context", request,
                         new AuditTarget("knowledge_article", UUID.randomUUID()),
                         () -> { throw new RuntimeException(
                                 "password=secret token=abc sql=SELECT path=C:\\private"); }));
@@ -427,8 +427,8 @@ class ToolPipelineAuditIntegrationTest {
 
     @Test
     void success_restoresOriginalSecurityAndTenantContext() {
-        toolPipeline.run(toolContext, "knowledge-search",
-                new AgentToolController.KnowledgeSearchRequest("test", 5),
+        toolPipeline.run(toolContext, "query-context",
+                new AgentToolController.AgentContextQueryRequest(UUID.randomUUID()),
                 new AuditTarget("knowledge_article", UUID.randomUUID()),
                 () -> Map.of("result", "ok"));
 
@@ -441,8 +441,8 @@ class ToolPipelineAuditIntegrationTest {
                 "STATE_CONFLICT", org.springframework.http.HttpStatus.CONFLICT, "业务拒绝");
 
         BusinessException thrown = assertThrows(BusinessException.class, () ->
-                toolPipeline.run(toolContext, "knowledge-search",
-                        new AgentToolController.KnowledgeSearchRequest("test", 5),
+                toolPipeline.run(toolContext, "query-context",
+                        new AgentToolController.AgentContextQueryRequest(UUID.randomUUID()),
                         new AuditTarget("knowledge_article", UUID.randomUUID()),
                         () -> { throw original; }));
 
@@ -455,8 +455,8 @@ class ToolPipelineAuditIntegrationTest {
         RuntimeException original = new RuntimeException("system failure");
 
         RuntimeException thrown = assertThrows(RuntimeException.class, () ->
-                toolPipeline.run(toolContext, "knowledge-search",
-                        new AgentToolController.KnowledgeSearchRequest("test", 5),
+                toolPipeline.run(toolContext, "query-context",
+                        new AgentToolController.AgentContextQueryRequest(UUID.randomUUID()),
                         new AuditTarget("knowledge_article", UUID.randomUUID()),
                         () -> { throw original; }));
 

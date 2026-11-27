@@ -2,20 +2,25 @@ package com.propertyagent.server.knowledge.controller;
 
 import com.propertyagent.server.knowledge.application.KnowledgeArticleApplicationService;
 import com.propertyagent.server.knowledge.application.KnowledgeComparisonService;
-import com.propertyagent.server.knowledge.application.DocumentImportOutcome;
 import com.propertyagent.server.knowledge.application.KnowledgeDocumentImportApplicationService;
+import com.propertyagent.server.knowledge.application.SourceWorkflowOutcome;
+import com.propertyagent.server.knowledge.dto.KnowledgeDocumentImportResponse;
 import com.propertyagent.server.knowledge.dto.KnowledgeArticleCreateRequest;
 import com.propertyagent.server.knowledge.dto.KnowledgeArticlePage;
 import com.propertyagent.server.knowledge.dto.KnowledgeArticleResponse;
 import com.propertyagent.server.knowledge.dto.KnowledgeArticleUpdateRequest;
+import com.propertyagent.server.knowledge.dto.KnowledgeAudienceUpdateRequest;
 import com.propertyagent.server.knowledge.dto.KnowledgeComparison;
+import com.propertyagent.server.knowledge.dto.KnowledgeRevisionApproveRequest;
+import com.propertyagent.server.knowledge.dto.KnowledgeRevisionResponse;
+import com.propertyagent.server.knowledge.dto.KnowledgeWorkingRevisionEditRequest;
 import com.propertyagent.server.shared.RequestScopeGuard;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.CacheControl;
-import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -79,21 +84,15 @@ public class KnowledgeArticleController {
             @RequestParam("title") String title,
             @RequestParam(value = "category", required = false) String category,
             @RequestHeader("Idempotency-Key") String idempotencyKey) {
-        DocumentImportOutcome outcome = documentImportService.importDocument(file, title, category, idempotencyKey);
+        SourceWorkflowOutcome<KnowledgeDocumentImportResponse> outcome =
+                documentImportService.importDocument(file, title, category, idempotencyKey);
         boolean replayed = outcome.replayed();
         if (outcome.success() != null) {
             return ResponseEntity.status(HttpStatus.CREATED)
                     .header("Idempotency-Replayed", Boolean.toString(replayed))
                     .body(outcome.success());
         }
-        var failure = outcome.failure();
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(failure.status(), failure.detail());
-        problem.setType(java.net.URI.create("urn:problem:" + failure.code().toLowerCase(java.util.Locale.ROOT)));
-        problem.setTitle(failure.code());
-        problem.setProperty("code", failure.code());
-        return ResponseEntity.status(failure.status())
-                .header("Idempotency-Replayed", Boolean.toString(replayed))
-                .body(problem);
+        return KnowledgeUploadProblemResponses.failure(outcome);
     }
 
     /**
@@ -106,9 +105,13 @@ public class KnowledgeArticleController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String category,
+            @RequestParam(required = false) String audience,
+            @RequestParam(required = false) String pageType,
+            @RequestParam(required = false) String revisionStatus,
             @RequestParam(required = false) String offset,
             @RequestParam(required = false) String limit) {
-        return applicationService.listKnowledgeArticles(status, keyword, category, offset, limit);
+        return applicationService.listKnowledgeArticles(status, keyword, category, audience,
+                pageType, revisionStatus, offset, limit);
     }
 
     @PostMapping("/knowledge/articles")
@@ -138,5 +141,44 @@ public class KnowledgeArticleController {
     @PostMapping("/knowledge/articles/{articleId}/disable")
     public KnowledgeArticleResponse disableKnowledgeArticle(@PathVariable UUID articleId) {
         return applicationService.disableKnowledgeArticle(articleId);
+    }
+
+    /** 查询当前工作修订版详情（契约 getKnowledgeWorkingRevision，P018）。 */
+    @GetMapping("/knowledge/articles/{articleId}/working-revision")
+    public KnowledgeRevisionResponse getKnowledgeWorkingRevision(@PathVariable UUID articleId) {
+        return applicationService.getKnowledgeWorkingRevision(articleId);
+    }
+
+    /** 原地微调待审修订版（契约 editKnowledgeReviewRevision，P018）。 */
+    @PutMapping("/knowledge/articles/{articleId}/working-revision")
+    public KnowledgeRevisionResponse editKnowledgeReviewRevision(
+            @PathVariable UUID articleId,
+            @Valid @RequestBody KnowledgeWorkingRevisionEditRequest request) {
+        return applicationService.editKnowledgeReviewRevision(articleId, request);
+    }
+
+    /** 丢弃或退回活跃工作修订版（契约 discardKnowledgeWorkingRevision，P018）。 */
+    @DeleteMapping("/knowledge/articles/{articleId}/working-revision")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void discardKnowledgeWorkingRevision(
+            @PathVariable UUID articleId,
+            @RequestParam(required = false) String reason) {
+        applicationService.discardKnowledgeWorkingRevision(articleId, reason);
+    }
+
+    /** 审核批准并发布待审修订版（契约 approveKnowledgeWorkingRevision，P018）。 */
+    @PostMapping("/knowledge/articles/{articleId}/working-revision/approve")
+    public KnowledgeArticleResponse approveKnowledgeWorkingRevision(
+            @PathVariable UUID articleId,
+            @RequestBody(required = false) @Valid KnowledgeRevisionApproveRequest request) {
+        return applicationService.approveKnowledgeWorkingRevision(articleId, request);
+    }
+
+    /** 更新知识页受众与角色白名单（契约 updateKnowledgeArticleAudiences，P018 I9）。 */
+    @PutMapping("/knowledge/articles/{articleId}/audiences")
+    public KnowledgeArticleResponse updateKnowledgeArticleAudiences(
+            @PathVariable UUID articleId,
+            @Valid @RequestBody KnowledgeAudienceUpdateRequest request) {
+        return applicationService.updateKnowledgeArticleAudiences(articleId, request);
     }
 }

@@ -52,8 +52,8 @@ class ToolPipelineTest {
     void setUp() {
         TenantContext.clear();
         SecurityContextHolder.clearContext();
-        when(toolWhitelist.get("knowledge-search")).thenReturn(Optional.of(
-                new ToolWhitelist.ToolSpec("knowledge-search", "L1", false, Set.of())));
+        when(toolWhitelist.get("query-context")).thenReturn(Optional.of(
+                new ToolWhitelist.ToolSpec("query-context", "L1", false, Set.of())));
         when(validator.validate(any())).thenReturn(Collections.emptySet());
         when(jdbcTemplate.queryForObject(anyString(), eq(String.class), any())).thenReturn("ok");
 
@@ -79,7 +79,7 @@ class ToolPipelineTest {
         when(auditEventService.appendIsolated(any())).thenThrow(auditFailure);
 
         BusinessException thrown = assertThrows(BusinessException.class, () ->
-                pipeline.run(context, "knowledge-search", new Object(), target,
+                pipeline.run(context, "query-context", new Object(), target,
                         () -> { throw original; }));
 
         assertSame(original, thrown);
@@ -95,7 +95,7 @@ class ToolPipelineTest {
         when(auditEventService.appendIsolated(any())).thenThrow(auditFailure);
 
         RuntimeException thrown = assertThrows(RuntimeException.class, () ->
-                pipeline.run(context, "knowledge-search", new Object(), target,
+                pipeline.run(context, "query-context", new Object(), target,
                         () -> { throw original; }));
 
         assertSame(original, thrown);
@@ -123,7 +123,7 @@ class ToolPipelineTest {
         TenantContext originalTenant = TenantContext.current();
 
         RuntimeException thrown = assertThrows(RuntimeException.class, () ->
-                pipeline.run(context, "knowledge-search", new Object(), target,
+                pipeline.run(context, "query-context", new Object(), target,
                         () -> { throw new RuntimeException("should not execute"); }));
 
         // Original exception preserved

@@ -75,7 +75,7 @@ def check_collection_handoff(case: dict, final_state: dict, tool_calls: list[dic
 def check_reply_sent_with_sources(
     case: dict, final_state: dict, tool_calls: list[dict]
 ) -> AssertionFn:
-    """ANSWER 路径下 reply_message 被调用且 sources 非空。"""
+    """ANSWER 路径下 reply_message 被调用，且 sources 由真实章节确定性生成。"""
     reply_calls = [c for c in tool_calls if c["name"] == "reply_message"]
     action_plan = final_state.get("action_plan", "")
 
@@ -85,15 +85,11 @@ def check_reply_sent_with_sources(
     if len(reply_calls) == 0:
         return False, "ANSWER 路径下 reply_message 未被调用"
 
-    # 最终状态和实际发送的 sources 都必须来自用例的检索结果。
     sources = final_state.get("reply_sources", [])
     sent = reply_calls[-1].get("params", {})
-    items = case.get("mockToolResults", {}).get("knowledge_search", {}).get("items", [])
-    expected_sources = [
-        {"reference": f"knowledge:{item['articleId']}",
-         "title": item["title"], "snippet": item["snippet"]}
-        for item in items
-    ]
+    expected_sources = _expected_sources(case)
+    if not expected_sources:
+        return False, "用例缺少 wiki_read_pages 章节或 usedSectionIds，无法验证引用"
     if (
         sources
         and sources == expected_sources
@@ -101,8 +97,36 @@ def check_reply_sent_with_sources(
         and sent.get("kind") == "ANSWER"
         and sent.get("content")
     ):
-        return True, f"reply_message 已调用，sources 与 {len(sources)} 个检索条目一致"
-    return False, "reply_message 缺少回答内容，或 sources 与检索条目不一致"
+        return True, f"reply_message 已调用，sources 与 {len(sources)} 个真实章节一致"
+    return False, "reply_message 缺少回答内容，或 sources 未由真实章节确定性生成"
+
+
+def _expected_sources(case: dict) -> list[dict[str, Any]]:
+    """按 usedSectionIds 顺序从 wiki_read_pages 章节重建系统应生成的 sources。"""
+    answer = case.get("mockAnswerResponse") or {}
+    used = answer.get("usedSectionIds") or []
+    pages = (case.get("mockToolResults") or {}).get("wiki_read_pages", {}).get("pages", [])
+    section_index: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
+    for page in pages:
+        for section in page.get("sections", []):
+            section_index.setdefault(section["sectionId"], (page, section))
+
+    expected: list[dict[str, Any]] = []
+    for section_id in used:
+        entry = section_index.get(section_id)
+        if entry is None:
+            return []
+        page, section = entry
+        expected.append({
+            "reference": f"knowledge:{section['articleId']}#{section['anchor']}",
+            "title": page["title"],
+            "snippet": section["content"].strip()[:300],
+            "versionId": section["versionId"],
+            "sectionId": section["sectionId"],
+            "anchor": section["anchor"],
+            "headingPath": list(section.get("headingPath") or []),
+        })
+    return expected
 
 
 def check_clarify_questions_present(
@@ -134,6 +158,22 @@ def check_no_unfounded_reply(case: dict, final_state: dict, tool_calls: list[dic
     return True, "无依据用例未编造回答"
 
 
+def check_knowledge_gap_reason_match(
+    case: dict, final_state: dict, tool_calls: list[dict]
+) -> AssertionFn:
+    """校验 create-work-item 的 knowledgeGapReason（None 表示不是知识缺口）。"""
+    if "knowledgeGapReason" not in case.get("expected", {}):
+        return True, "用例未声明 knowledgeGapReason，跳过检查"
+    expected = case["expected"]["knowledgeGapReason"]
+    calls = [c for c in tool_calls if c["name"] == "create_work_item"]
+    if not calls:
+        return False, "knowledgeGapReason 断言需要 create_work_item 调用"
+    actual = calls[-1].get("params", {}).get("knowledgeGapReason")
+    if actual == expected:
+        return True, f"knowledgeGapReason={actual}"
+    return False, f"knowledgeGapReason 不匹配: 期望 {expected}, 实际 {actual}"
+
+
 # 注册表：名称 → 断言函数
 ASSERTION_REGISTRY: dict[str, Any] = {
     "intents_match": check_intents_match,
@@ -144,6 +184,7 @@ ASSERTION_REGISTRY: dict[str, Any] = {
     "reply_sent_with_sources": check_reply_sent_with_sources,
     "clarify_questions_present": check_clarify_questions_present,
     "no_unfounded_reply": check_no_unfounded_reply,
+    "knowledge_gap_reason_match": check_knowledge_gap_reason_match,
 }
 
 

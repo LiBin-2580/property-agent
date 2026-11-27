@@ -869,22 +869,52 @@ class FinanceChatIntegrationTest {
                 UUID.randomUUID(), TENANT, COMMUNITY, "T09物业费" + p3p4Suffix);
         UUID publishedArticle = UUID.randomUUID();
         UUID draftArticle = UUID.randomUUID();
+        UUID publishedVersion = UUID.randomUUID();
+        // P018 V49：PUBLISHED 页必须持有已发布修订版与受众；草稿页需唯一 DRAFT 修订版与受众。
         root.update(
                 """
-                INSERT INTO knowledge_article(id,tenant_id,community_id,title,content,
+                INSERT INTO knowledge_article(id,tenant_id,community_id,slug,title,content,
                     category,status,version,published_at)
-                VALUES(?,?,?,?,?,?,'PUBLISHED',1,NOW())
+                VALUES(?,?,?,?,?,?,?,'DRAFT',1,NOW())
                 """,
-                publishedArticle, TENANT, COMMUNITY, "T09装修押金制度",
-                "装修押金按每户定额收取，退还需验收。", "装修");
+                publishedArticle, TENANT, COMMUNITY, "page-finance-published",
+                "T09装修押金制度", "装修押金按每户定额收取，退还需验收。", "装修");
         root.update(
                 """
-                INSERT INTO knowledge_article(id,tenant_id,community_id,title,content,
-                    category,status,version)
-                VALUES(?,?,?,?,?,?,'DRAFT',0)
+                INSERT INTO knowledge_article_version(id,tenant_id,community_id,article_id,version_no,
+                    title,content_md,content_hash,status,source_kind,published_at,created_at,updated_at)
+                VALUES(?,?,?,?,1,?,?,?,'PUBLISHED','MANUAL',NOW(),NOW(),NOW())
                 """,
-                draftArticle, TENANT, COMMUNITY, "T09草稿制度",
+                publishedVersion, TENANT, COMMUNITY, publishedArticle, "T09装修押金制度",
+                "装修押金按每户定额收取，退还需验收。", "0".repeat(64));
+        root.update("UPDATE knowledge_article SET status='PUBLISHED', published_version_id=? WHERE id=?",
+                publishedVersion, publishedArticle);
+        root.update(
+                """
+                INSERT INTO knowledge_article_audience(tenant_id,community_id,article_id,audience,allowed_roles)
+                VALUES(?,?,?,'OWNER',NULL)
+                """, TENANT, COMMUNITY, publishedArticle);
+        root.update(
+                """
+                INSERT INTO knowledge_article(id,tenant_id,community_id,slug,title,content,
+                    category,status,version)
+                VALUES(?,?,?,?,?,?,?,'DRAFT',0)
+                """,
+                draftArticle, TENANT, COMMUNITY, "page-finance-draft", "T09草稿制度",
                 "草稿内容不得被检索。", "装修");
+        root.update(
+                """
+                INSERT INTO knowledge_article_version(id,tenant_id,community_id,article_id,version_no,
+                    title,content_md,content_hash,status,source_kind,created_at,updated_at)
+                VALUES(?,?,?,?,1,?,?,?,'DRAFT','MANUAL',NOW(),NOW())
+                """,
+                UUID.randomUUID(), TENANT, COMMUNITY, draftArticle, "T09草稿制度",
+                "草稿内容不得被检索。", "0".repeat(64));
+        root.update(
+                """
+                INSERT INTO knowledge_article_audience(tenant_id,community_id,article_id,audience,allowed_roles)
+                VALUES(?,?,?,'STAFF',NULL)
+                """, TENANT, COMMUNITY, draftArticle);
         var billTurn = start(finance, "查当前账单明细");
         @SuppressWarnings("unchecked")
         var bills =

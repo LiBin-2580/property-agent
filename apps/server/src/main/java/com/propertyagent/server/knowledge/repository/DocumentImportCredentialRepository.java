@@ -149,7 +149,7 @@ public class DocumentImportCredentialRepository {
 
     public List<OriginalCleanupCandidate> findExpiredOriginals(UUID tenantId, UUID communityId, int limit) {
         return jdbc.query("SELECT id, tenant_id, community_id, object_key, cleanup_attempts "
-                        + "FROM knowledge_article_source WHERE tenant_id = ? AND community_id = ? "
+                        + "FROM knowledge_source_document WHERE tenant_id = ? AND community_id = ? "
                         + "AND cleanup_status = 'PENDING' AND original_expires_at <= clock_timestamp() "
                         + "AND (cleanup_next_attempt_at IS NULL OR cleanup_next_attempt_at <= clock_timestamp()) "
                         + "ORDER BY original_expires_at LIMIT ?", (rs, rowNum) -> new OriginalCleanupCandidate(
@@ -158,15 +158,19 @@ public class DocumentImportCredentialRepository {
                         rs.getInt("cleanup_attempts")), tenantId, communityId, limit);
     }
 
+    /**
+     * 90 天原件清理单一归口：同一事务删除 MinIO 对象后置 DELETED，并清空
+     * {@code extracted_text}；引用永久保留 source_ref_text/locator/quote。
+     */
     public int markOriginalDeleted(OriginalCleanupCandidate candidate) {
-        return jdbc.update("UPDATE knowledge_article_source SET cleanup_status = 'DELETED', "
-                        + "cleanup_next_attempt_at = NULL, updated_at = clock_timestamp() "
+        return jdbc.update("UPDATE knowledge_source_document SET cleanup_status = 'DELETED', "
+                        + "extracted_text = NULL, cleanup_next_attempt_at = NULL, updated_at = clock_timestamp() "
                         + "WHERE id = ? AND tenant_id = ? AND community_id = ? AND cleanup_status = 'PENDING'",
                 candidate.sourceId(), candidate.tenantId(), candidate.communityId());
     }
 
     public int recordOriginalCleanupFailure(OriginalCleanupCandidate candidate) {
-        return jdbc.update("UPDATE knowledge_article_source SET cleanup_attempts = cleanup_attempts + 1, "
+        return jdbc.update("UPDATE knowledge_source_document SET cleanup_attempts = cleanup_attempts + 1, "
                         + "cleanup_next_attempt_at = clock_timestamp() + make_interval(secs => "
                         + "LEAST(86400, 60 * power(2, LEAST(cleanup_attempts, 10))::int)), "
                         + "updated_at = clock_timestamp() WHERE id = ? AND tenant_id = ? AND community_id = ? "
@@ -177,25 +181,88 @@ public class DocumentImportCredentialRepository {
     public record OriginalCleanupCandidate(UUID sourceId, UUID tenantId, UUID communityId,
                                            String objectKey, int attempts) { }
 
+    /** 来源文档快照；{@code extractedText} 在 90 天清理后为 NULL。 */
+    public record SourceDocument(UUID id, String sourceFormat, String extractedText,
+                                 String cleanupStatus, Instant importedAt) { }
+
+    /** 成功重放可见性：来源文档仍在本域且仍由本次 claim 代次创建，并经 1:N 链接触达目标知识页。 */
     public boolean successSourceVisible(UUID tenantId, UUID communityId, UUID articleId, UUID claimToken) {
-        Boolean found = jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM knowledge_article_source s "
-                        + "JOIN knowledge_article a ON a.id = s.article_id AND a.tenant_id = s.tenant_id "
-                        + "AND a.community_id = s.community_id WHERE s.tenant_id = ? AND s.community_id = ? "
-                        + "AND s.article_id = ? AND s.import_claim_token = ?)",
+        Boolean found = jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM knowledge_source_document d "
+                        + "JOIN knowledge_article_source_link l ON l.tenant_id = d.tenant_id "
+                        + "AND l.community_id = d.community_id AND l.source_document_id = d.id "
+                        + "JOIN knowledge_article a ON a.id = l.article_id AND a.tenant_id = l.tenant_id "
+                        + "AND a.community_id = l.community_id WHERE d.tenant_id = ? AND d.community_id = ? "
+                        + "AND l.article_id = ? AND d.import_claim_token = ?)",
                 Boolean.class, tenantId, communityId, articleId, claimToken);
         return Boolean.TRUE.equals(found);
     }
 
-    public void insertSource(UUID sourceId, UUID tenantId, UUID communityId, UUID articleId,
-                             UUID claimToken, String sourceFormat, String fileSha256, long fileSize,
-                             String objectKey, UUID importedBy, Instant importedAt, Instant originalExpiresAt) {
-        jdbc.update("INSERT INTO knowledge_article_source (id, tenant_id, community_id, article_id, "
-                        + "import_claim_token, source_format, file_sha256, file_size_bytes, object_key, "
-                        + "imported_by, imported_at, original_expires_at) "
+    /** 待编译来源重放可见性：仅按来源文档自身校验本域与 claim 代次。 */
+    public boolean successSourceDocumentVisible(UUID tenantId, UUID communityId, UUID sourceDocumentId,
+                                                UUID claimToken) {
+        Boolean found = jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM knowledge_source_document "
+                        + "WHERE tenant_id = ? AND community_id = ? AND id = ? AND import_claim_token = ?)",
+                Boolean.class, tenantId, communityId, sourceDocumentId, claimToken);
+        return Boolean.TRUE.equals(found);
+    }
+
+    /** 读取来源文档（策展作业受理/Worker 校验正文是否仍可用）。 */
+    public Optional<SourceDocument> findSourceDocument(UUID tenantId, UUID communityId,
+                                                       UUID sourceDocumentId) {
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
+        return jdbc.query("SELECT id, source_format, extracted_text, cleanup_status, imported_at "
+                        + "FROM knowledge_source_document WHERE tenant_id = ? AND community_id = ? AND id = ?",
+                (rs, rowNum) -> new SourceDocument(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("source_format"),
+                        rs.getString("extracted_text"),
+                        rs.getString("cleanup_status"),
+                        instant(rs.getTimestamp("imported_at"))),
+                tenantId, communityId, sourceDocumentId).stream().findFirst();
+    }
+
+    /** COMPILE_TEXT/ENRICH_LEGACY 的文本快照：无原件、无需 90 天清理。 */
+    public void insertTextSourceDocument(UUID sourceId, UUID tenantId, UUID communityId, String text,
+                                         UUID importedBy, Instant importedAt) {
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
+        jdbc.update("INSERT INTO knowledge_source_document "
+                        + "(id, tenant_id, community_id, source_format, extracted_text, imported_by, "
+                        + "imported_at, cleanup_status) "
+                        + "VALUES (?, ?, ?, 'text', ?, ?, ?, 'NOT_APPLICABLE')",
+                sourceId, tenantId, communityId, text, importedBy,
+                java.sql.Timestamp.from(importedAt));
+    }
+
+    /** 幂等竞争失败时清理本事务刚建的文本快照，避免产生孤儿来源。 */
+    public int deleteTextSourceDocument(UUID tenantId, UUID communityId, UUID sourceId) {
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
+        return jdbc.update("DELETE FROM knowledge_source_document "
+                        + "WHERE tenant_id = ? AND community_id = ? AND id = ? "
+                        + "AND source_format = 'text' AND cleanup_status = 'NOT_APPLICABLE'",
+                tenantId, communityId, sourceId);
+    }
+
+    /** 写入 V30 单一来源权威表（PDF/DOCX 导入与待编译来源共用）。 */
+    public void insertSourceDocument(UUID sourceId, UUID tenantId, UUID communityId, UUID claimToken,
+                                     String sourceFormat, String fileSha256, long fileSize, String objectKey,
+                                     String extractedText, UUID importedBy, Instant importedAt,
+                                     Instant originalExpiresAt) {
+        jdbc.update("INSERT INTO knowledge_source_document (id, tenant_id, community_id, import_claim_token, "
+                        + "source_format, file_sha256, file_size_bytes, object_key, extracted_text, imported_by, "
+                        + "imported_at, original_expires_at) "
                         + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                sourceId, tenantId, communityId, articleId, claimToken, sourceFormat, fileSha256, fileSize,
-                objectKey, importedBy, java.sql.Timestamp.from(importedAt),
+                sourceId, tenantId, communityId, claimToken, sourceFormat, fileSha256, fileSize, objectKey,
+                extractedText, importedBy, java.sql.Timestamp.from(importedAt),
                 java.sql.Timestamp.from(originalExpiresAt));
+    }
+
+    /** 1:N 来源链接；同一来源可服务多篇知识页。 */
+    public void linkSourceToArticle(UUID tenantId, UUID communityId, UUID sourceDocumentId, UUID articleId,
+                                    Instant createdAt) {
+        jdbc.update("INSERT INTO knowledge_article_source_link "
+                        + "(tenant_id, community_id, source_document_id, article_id, locator_hint, created_at) "
+                        + "VALUES (?, ?, ?, ?, NULL, ?)",
+                tenantId, communityId, sourceDocumentId, articleId, java.sql.Timestamp.from(createdAt));
     }
 
     private static DocumentImportCredential mapCredential(ResultSet rs, int rowNum) throws SQLException {

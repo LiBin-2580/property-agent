@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.1.52
+version: 1.1.56
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-11-25
+last_updated: 2026-11-26
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - V1 系统架构、模块边界与依赖方向
@@ -630,9 +630,9 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN | SUCCEEDED | FAILED | C
 - L2：只创建包含对象快照和版本的 ApprovalRequest；批准后重新校验当前状态，再执行原子业务命令。
 - L3：只创建 WorkItem 和材料摘要，不生成可自动执行的工具调用。
 - 人工专属财务动作不进入 Agent 写工具集合。
-- **暂停/接管检查**（V13 ControlGate）：`assertWritable` 联合检查 HUMAN_TAKEOVER（M3）与三范围 PAUSED——CONVERSATION(conversationId)、OWNER(ownerAccountId，经 `ConversationContextQueryService`)、AGENT(AgentScopeConstants 预置 UUID)；任一命中返回 409 STATE_CONFLICT。只读工具（query-context/knowledge-search）不经过 ControlGate。`agent_control` 表（FORCE RLS，部分唯一索引防重复 PAUSED）存储暂停记录，`AgentControlQueryService`（`agentbridge.api` @NamedInterface）提供 `isPaused(scopeType, scopeId)` 查询。
+- **暂停/接管检查**（V13 ControlGate）：`assertWritable` 联合检查 HUMAN_TAKEOVER（M3）与三范围 PAUSED——CONVERSATION(conversationId)、OWNER(ownerAccountId，经 `ConversationContextQueryService`)、AGENT(AgentScopeConstants 预置 UUID)；任一命中返回 409 STATE_CONFLICT。只读工具（query-context/wiki-index/wiki-read-pages）不经过 ControlGate。`agent_control` 表（FORCE RLS，部分唯一索引防重复 PAUSED）存储暂停记录，`AgentControlQueryService`（`agentbridge.api` @NamedInterface）提供 `isPaused(scopeType, scopeId)` 查询。
 - 模型看到的是最小必要、已脱敏上下文；密钥、密码、跨 Tenant 数据和无权财务字段永不进入 Prompt。
-- **tool_client（M4-4a）**：Python Agent Runtime 通过 `tool_client` 模块调用 Java Tool API 的四个白名单端点（query-context、knowledge-search、reply-message、create-work-item）。每次调用携带 `X-Agent-Run-Id`，写工具携带 `Idempotency-Key`（SHA-256 确定性生成，前缀 `agent-tool:`），使用现有 serviceAuth HMAC 签名，总超时 5 秒。错误映射为稳定结构化结果（SERVICE_UNAVAILABLE / UNAUTHENTICATED / FORBIDDEN / STATE_CONFLICT / INVALID_INPUT / IDEMPOTENCY_CONFLICT），不把原始异常交给模型猜测。tool_client 不自动重试，Runtime/Orchestrator 作为唯一重试决策层。
+- **tool_client（M4-4a / P018）**：Python Agent Runtime 通过 `tool_client` 模块调用 Java Tool API 的白名单端点（query-context、wiki-index、wiki-read-pages、reply-message、create-work-item、handoff-collection 与维修/追缴工具）。每次调用携带 `X-Agent-Run-Id`，写工具携带 `Idempotency-Key`（SHA-256 确定性生成，前缀 `agent-tool:`），使用现有 serviceAuth HMAC 签名，总超时 5 秒。错误映射为稳定结构化结果（SERVICE_UNAVAILABLE / UNAUTHENTICATED / FORBIDDEN / STATE_CONFLICT / INVALID_INPUT / IDEMPOTENCY_CONFLICT / KNOWLEDGE_EVIDENCE_INVALID / AGENT_PAUSED / HUMAN_TAKEOVER），不把原始异常交给模型猜测。tool_client 不自动重试，Runtime/Orchestrator 作为唯一重试决策层。
 - **PostgresSaver Checkpoint（M4-4a）**：LangGraph Checkpoint 使用 `langgraph-checkpoint-postgres` 接入独立 `agent_runtime` 库（psycopg 3.3.4），独立初始化命令以 migration_role 幂等 setup 建表，服务进程不得持有迁移凭据；服务只以 agent_role 连接已准备的表。`/livez` 仅报告存活，`/healthz` 检查数据库身份、Schema 版本和必要 DML 权限；存储不可用返回 503，依赖 Checkpoint 的请求也返回 503。Checkpoint 只描述编排进度（RuntimeState TypedDict：当前节点/Subgraph、工具结果引用、审批恢复元数据），不保存业务事实。Checkpoint 丢失时将相关 Run 降级为人工处理，不从 Checkpoint 倒灌业务状态。
 - **P010 有界对话上下文**：客服 Agent 的“记忆”由每次 Run 通过 Java `query-context` 从 `property_app.message` 权威事实读取最近 10 条消息实现，每条内容最多 500 字符且排除当前触发消息。历史只在当前 Run 的 Prompt 中使用，不写入 `agent_runtime` Checkpoint，不建立长期/语义记忆副本；Tenant/Community 隔离继续由 Java Tool API 强制执行。
 
@@ -911,6 +911,10 @@ Java 与 Python 读取同一份型号能力目录。受理用共享锁固定型�
 - 2026-11-24：v1.1.50，P017-T06 目录升级 v3，新增审计异常处置工具、只读端口与 SECURITY 源事件排除；兼容 v1/v2 历史抽屉。
 - 2026-11-25：v1.1.51，P017-T08 目录升级 v4，新增工单/会话只读端口与端点；V48 `loop_roles` 支持多角色并集与全角色存续校验。
 - 2026-11-25：v1.1.52，登记 P017-T09/T10 目录 v5/v6、财务明细/看板/知识工具、显式 roles 重载与工具上限 16。
+- 2026-11-26：v1.1.53，P018 Phase 0 传播——登记 LLM 原生 Wiki 数据层（`V49+`）、V30 1:N 单一清理归口、受控两步目录检索与 `KNOWLEDGE_CURATION` 独立网关故障域/模板（[P018 Spec](plans/active/P018-llm-wiki-knowledge-spec.md)、`ADR-024/025`）。
+- 2026-11-26：v1.1.54，P018 Phase 1 Ticket 03 实施——Python 客服图落两步式 Wiki 导航、`QuotaEnforcingGateway`/`RunQuotaTracker`（客服 `calls=4, input=16000`）与 `reply_message` TOCTOU 条件边；`tool_client` 端点与 409 错误分类同步更新。
+- 2026-11-26：v1.1.55，P018 Phase 1 Ticket 04 实施——V50 来源回填、导入/90 天清理单一归口 `knowledge_source_document`、`curation-sources` 与 `outbound-settings`；Python 策展独立令牌桶/熔断、60s `http_timeout` 与封闭模板。澄清 `client.py` 属 P017 `_PROFILE_SOURCES`，部署指纹随本票代码变更合法更新，`staff_templates.py` 未修改且回归测试通过。
+- 2026-11-26：v1.1.56，P018 Phase 1 Ticket 05 实施——V51 策展作业 `request_hash`/`request_json`/日额度索引；异步 `curation-jobs` 受理、90 秒续约 Worker、8k-12k 分块、Java 严格输出校验、整作业原子 `IN_REVIEW` 落库与 `CONFLICT_SKIPPED`。
 
 ## 27.d 催缴批量编排（2026-10-18）
 
@@ -927,3 +931,10 @@ V34为conversation增加source（LEGACY/OWNER/STAFF/COLLECTION_REMINDER）及首
 customerservice新增CollectionNotificationConversationService公开端口：校验业主-房屋有效绑定→advisory xact lock（tenant/community/owner/unit）→JDBC行锁→复用/重激活/创建→SYSTEM+OWNER_WEB消息。行锁与唯一索引探测统一走JdbcTemplate（同事务刚插入的行在MyBatis selectList(... FOR UPDATE)下不可见），读取实体仍走仓储。WAITING_OWNER复用；RESOLVED重激活并审计；OPEN/WAITING_STAFF保守跳过且不写消息。消息幂等键为独立命名空间+业务键SHA-256，长度不超过idempotency_record.key(128)。
 
 collection新增SendPolicy：既有claimAndSend保持EXISTING_ONLY；批量1/7/15与批量来源D30使用AUTO_CREATE并要求SystemNotificationOrigin（batchId+itemId或approvalId）。严格路径异常向上抛出，当前项事务整体回滚后由process外层独立记录FAILED；HUMAN_FOLLOWUP_PENDING记SKIPPED并保留可重试失败节点。D30仅STAFF且批次项approval_id匹配时自动建会话；扫描来源保持只读既有会话。Agent双层门禁：MessageSendService不发布系统通知会话事件，AgentRunRegistrationListener经ConversationAutomationEligibility二次拒绝登记。
+
+## P018 LLM 原生 Wiki 底座、受控检索与策展故障域隔离（2026-11-26）
+
+- **数据层与零扩展策略（`ADR-024`、`ADR-025`、`V49+` forward-only）**：在既有 `knowledge` 模块内扩展 `knowledge_article` 并新增 `knowledge_article_version`（含 I7 `BEFORE UPDATE` 不可变触发器）、`knowledge_section`、`knowledge_article_audience`、`knowledge_link`（含 `PROPOSED/ACTIVE/REJECTED`）、`knowledge_citation`、`knowledge_source_document`、`knowledge_article_source_link`、`knowledge_outbound_setting`、`knowledge_curation_job`、`knowledge_gap` 与 `knowledge_gap_occurrence`。全部新表强制 `(tenant_id, community_id)` 双域列、`ENABLE + FORCE RLS` 与按 `ADR-009 #8` 带双域前缀的复合唯一/外键约束；Phase 1 保持零数据库扩展（不装 `pg_trgm`、不引入 `pgvector`）。
+- **V30 1:N 单一清理权威升级（对 §11.3 的演进）**：保持 `POST /api/v1/knowledge/documents/import` 向后兼容，新增 `POST /api/v1/knowledge/curation-sources` 复用同一 V30 子进程安全解析与 `knowledge_import_credential`；Phase 1 Migration 回填存量 `knowledge_article_source` 至 `knowledge_source_document` + `knowledge_article_source_link` 并冻结旧表，由 `knowledge_source_document` 作为唯一 90 天 MinIO 清理权威，`markOriginalDeleted()` 同事务删除 MinIO 对象并将有界 `extracted_text` 置 `NULL`；`knowledge_citation` 的已归档标记由 `knowledge_source_document.cleanup_status = 'DELETED'` 派生。
+- **受控两步目录检索与安全隔离**：Phase 1 下线旧 `/internal/agent-tools/knowledge-search`，新增受 `ToolWhitelist(Set.of("CUSTOMER_SERVICE"))` 保护的 `/internal/agent-tools/wiki-index`（`FLAT/CATEGORIES/CATEGORY_PAGES`，>150 页或 >6000 token 自动切两级目录）与 `/internal/agent-tools/wiki-read-pages`（1～3 页，≤12,000 字，最多 1 跳 `ACTIVE` 摘要提示 ≤300 字）；`KnowledgeSearchService.searchPublished` 强制显式接收 `WikiScope`；管理端读接口与制度对照经 `InternalAccountQueryService.findActiveRolesInScope` 校验活角色并对 `ROLE-002/003` 屏蔽草稿与未授权内部页。`reply-message` 在 `IdempotentCommand` 前执行 `CUSTOMER_SERVICE + ANSWER` 非空 `sources` 与每条 `sectionId` 的 TOCTOU 复核（失败返 `409 KNOWLEDGE_EVIDENCE_INVALID`）；`AgentReplySource` 改为强类型 DTO 并由 `ConversationResponseAssembler.ownerMessage()` 裁剪业主端内部 `versionId/sectionId`。
+- **策展编排与 Model Gateway 隔离**：`POST /api/v1/knowledge/curation-jobs` 校验 `knowledge_outbound_setting.curation_outbound_enabled`（关闭返 `403 EXTERNAL_SEND_DISABLED`）后返回 `202 Accepted`；Java 后台 Worker 持 `claim_token` 与 90 秒可续约租约分块调用 serviceAuth `POST /internal/runtime/knowledge/curate-chunk`（60 秒超时），全分块通过去重与确定性护栏后单一事务落库（任一分块失败整体 `FAILED` 零孤儿草稿）。`V51` 为作业补 `request_hash`/`request_json` 与日额度索引；受理按幂等键同载荷重放、异载荷 `409`，日额度默认 20 可配置（超限 `429`）。Worker 使用 `FOR UPDATE SKIP LOCKED` 抢占、每分块前续约，Java 侧再严格校验 `knowledge-wiki-draft-v1`；已有活跃工作修订版的目标页记 `CONFLICT_SKIPPED`，总页数 ≤20/章节 ≤200。`ModelGatewayClient._post()` 增加策略白名单上限约束的 `http_timeout`（策展最高 60 秒），新建完全独立的 `(curation_bucket, curation_circuit)` 与 `model_gateway/curation_templates.py`（不触碰 P017 `staff_templates.py`；`client.py` 按本票要求新增 `http_timeout`，P017 `deployment_proof` 回归测试保持通过，部署指纹随代码版本合法更新）；`RuntimeService` 正式接线 `RunQuotaTracker`（客服 `calls=4, input=16000`），`StructuredGateway.chat_structured()` 支持单次 `attempt_timeout`（`wiki_navigate` 8s/`max_retries=0`）。

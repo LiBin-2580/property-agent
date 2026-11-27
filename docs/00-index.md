@@ -1,11 +1,11 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.88.118
+version: 1.88.119
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-11-25
+last_updated: 2026-11-26
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - 文档清单
@@ -89,11 +89,12 @@ related_documents:
 
 [P017 T09 财务只读明细](plans/active/P017-T09-finance-detail-readonly-spec.md) 新增 `fin.bills.query`/`fin.arrears.query`/`fin.charge_standard.query`（ROLE-001/003），目录 v5（T10 同批最终 v6），端口复用 billing 既有只读服务与历史查询，无新增 Migration。
 [P017 T10 运营看板与制度检索](plans/active/P017-T10-ops-dashboard-knowledge-spec.md) 新增 `ops.dashboard.overview` 与 `kb.article.search`（仅 ROLE-001），看板服务补显式 roles 重载，知识复用 `KnowledgeSearchService`，目录 v6（13 工具），无新增 Migration。
+[P018 LLM Wiki 知识库与多 Agent 检索改造](plans/active/P018-llm-wiki-knowledge-spec.md)（Active v1.0.0）：确立 LLM 原生 Wiki 范式（PostgreSQL + FORCE RLS 托管 Markdown Wiki、受控两步式 LLM 目录导航、零扩展策略、`KNOWLEDGE_CURATOR` 零自动发布、V30 1:N 单一清理归口与 `knowledge_outbound_setting`）；独立 Spec Review 与差量复审 PASS 见 [design-review.md](reviews/P018/design-review.md)。Phase 1 Ticket 01 已实施 `V49`（知识页/不可变修订版/章节/受众/链接/引用/来源文档 1:N/外发开关/策展作业/知识缺口与每 Run 缺口发生表、I1～I9 约束与确定性存量回填）及双状态机、`SectionSplitter`、管理端读隔离与 `WikiScope` 检索门面；Ticket 02/03（客服 Wiki 工具、TOCTOU 与 Python 两步导航）、Ticket 04（`V50` 来源回填、导入单一归口、待编译来源、外发开关、Python 策展隔离与 `curate-chunk`）与 Ticket 05（`V51` 策展请求字段、`curation-jobs` 受理/查询、90s 续约 Worker、严格解析与整作业原子落库）已实施；后续票 06～07 待实施。
 - `docs/features/F001-owner-repair-miniapp.md`（Active；业主/维修微信小程序渠道增量需求 FR-MP-001～006）
 
 已归档 ExecPlan：P001～P016（含 P013 编号复用的两份计划）与 P016 B02～B04 的 13 份 Candidate 计划共 30 份位于 `docs/plans/completed/`；P016 B01 主 Spec 与 C01～C03、B02/B03 主 Spec 及部分 Candidate 执行计划归档于 `tasks/completed/`（本地材料）。收口结论以各计划头部归档记录与首节为准；`docs/reviews/`、`tasks/`、`evidence/` 中的对应材料只作追溯，不并行维护状态副本。编号说明：P013 存在编号复用——管理端前端迁移计划与小程序计划（`plans/completed/P013-owner-repair-miniapp.md`）共用同一编号；历史文档中"P013"按上下文区分，两份计划以完整文件名标识，双方 plan_id 保持不变以保留历史引用。
 
-Migration 编号占用（并行计划纪律）：P006→V12~V13、P005→V16~V17、P007→V18~V20、P008→V21~V22、P009→V23~V24、P016-B01-C03→V25～V27、P016-B02-C09→V28、P016-B02-C05→V29、P016-B04-21.b→V30、P016-B04-23.c→V31、P016-B05-27.c→V32、27.d→V33、27.d-S1→V34、B05 Phase 7～9：31→V35（charge_standard_import_batch）、15.c/29→V36（collection_strategy）、16.d→V37（charge_standard_adjustment，含 V19 两约束扩展）、P017 会话演示/历史/流/反馈→V42～V47、P017-T08→V48（`loop_roles`）。V12～V48 均已在源码（`apps/server/src/main/resources/db/migration`）；新 Migration 实施前重查最新 main 与并行占用，不假定编号永远可用。见PLANS §2.1。
+Migration 编号占用（并行计划纪律）：P006→V12~V13、P005→V16~V17、P007→V18~V20、P008→V21~V22、P009→V23~V24、P016-B01-C03→V25～V27、P016-B02-C09→V28、P016-B02-C05→V29、P016-B04-21.b→V30、P016-B04-23.c→V31、P016-B05-27.c→V32、27.d→V33、27.d-S1→V34、B05 Phase 7～9：31→V35（charge_standard_import_batch）、15.c/29→V36（collection_strategy）、16.d→V37（charge_standard_adjustment，含 V19 两约束扩展）、P017 会话演示/历史/流/反馈→V42～V47、P017-T08→V48（`loop_roles`）、P018 Phase 1 Ticket 01→V49（`knowledge_wiki_foundation`）、P018 Phase 1 Ticket 04→V50（`knowledge_source_document_backfill`）、P018 Phase 1 Ticket 05→V51（`knowledge_curation_job_request`）。V12～V51 均已在源码（`apps/server/src/main/resources/db/migration`）；新 Migration 实施前重查最新 main 与并行占用，不假定编号永远可用。见PLANS §2.1。
 
 关键业务决策：`docs/decisions/ADR-018-work-order-batch-reason-lifecycle.md`（Active；批量派单 reason 在 WorkflowTask 暂存、批次完成后清除；未完成任务可能无固定期限保留）；`docs/decisions/ADR-019-batch-assignment-manual-retry-limit.md`（Active；批量派单最多 3 次独立人工 Retry，其他任务策略不变）；`docs/decisions/ADR-020-import-preview-request-temp-files.md`（Active；导入预检使用请求期容器临时缓冲、结束清理，不进入持久存储）；`docs/decisions/ADR-021-b04-conversation-statistics-readonly-query.md`（Active；仅 P016-B04 07.b 使用 `customerservice` 专用、受 Tenant/Community 与 FORCE RLS 保护的只读组合 Mapper，不授权其他 Candidate、Migration 或编码）。
 
@@ -119,6 +120,8 @@ Migration 编号占用（并行计划纪律）：P006→V12~V13、P005→V16~V17
 - `docs/decisions/ADR-016-owner-repair-miniapp.md`：确认业主端与维修端微信小程序复用现有认证/API，原移动 Web 继续作为回退入口。
 - `docs/decisions/ADR-017-dcloud-build-security-exceptions.md`（Review v2.0.0）：五项旧接受均已从候选配置删除，受控DCloud/Jimp维护包及升级经兼容性/递归扫描验证，采用确认待完成；未续期旧例外。
 - `docs/decisions/ADR-022-api-infrastructure-failure-responses.md`：数据库连接故障由最外层 Filter（覆盖 REQUEST/ERROR dispatch）与 MVC Advice 统一返回 503 `application/problem+json`，稳定问题码 `SERVICE_UNAVAILABLE`，不泄露异常原文与连接细节；每个 `/api/v1` operation 显式声明 503 响应，不新增自动重试或熔断。
+- `docs/decisions/ADR-024-llm-native-wiki-two-step-retrieval.md`（Active）：确认 P018 采用 PostgreSQL + FORCE RLS 托管 Markdown Wiki + 受控两步式 LLM 目录导航 + 零数据库扩展（去 `pg_trgm`/早期向量库）与 3 层防幻觉/TOCTOU 转人工闭环，局部修订 `ADR-014`；`Recall@3 < 90%` 或 `Precision@1 < 85%` 时触发向量层复审。
+- `docs/decisions/ADR-025-llm-wiki-curation-draft-only-and-immutable-revisions.md`（Active）：确认 `KNOWLEDGE_CURATOR` 零自动发布、不可变修订版双状态机（显式替代旧假设 2）、单活跃工作草稿 + 经理手工直发、V30 1:N 单一清理权威、`knowledge_outbound_setting` 双点门禁及独立 Model Gateway 故障域/模板。
 
 ## 基础阅读顺序
 
@@ -140,3 +143,9 @@ Migration 编号占用（并行计划纪律）：P006→V12~V13、P005→V16~V17
 - 2026-11-25：登记 P017-T07 工作对话角色感知为活跃计划（context 只读 `availableTools`、前端按有效工具集渲染、无新工具/Migration）。
 - 2026-11-25：登记 P017-T08 客服工单与会话只读工具为活跃计划（目录 v4、V48 `loop_roles`、多角色并集）。
 - 2026-11-25：登记 P017-T09/T10 财务明细、运营看板与制度检索只读工具为活跃计划（目录 v5/v6、无新增 Migration）。
+- 2026-11-26：登记 P018 LLM Wiki 知识库与多 Agent 检索改造为活跃计划（Active v1.0.0，预留 `V49+`），同步登记 `ADR-024`、`ADR-025` 与 Phase 0 独立 Spec Review PASS（Coding Ready，待 Phase 1 实施授权）。
+- 2026-11-26：P018 Phase 1 Ticket 01 实施——V49 知识 Wiki 底座（双域 FORCE RLS、复合外键/唯一索引、I1/I2/I3/I7、确定性存量回填）、双状态机、`SectionSplitter`、管理端按库内活角色读隔离与 `KnowledgeSearchService` 强制 `WikiScope`；OpenAPI v1.1.90 生成 Client 同步。
+- 2026-11-26：P018 Phase 1 Ticket 04 实施——V50 补齐 V49 后历史导入来源 1:N 回填；`documents/import` 与 90 天清理单一归口 `knowledge_source_document`（同事务清空 `extracted_text`，旧 `knowledge_article_source` 冻结）；新增 `curation-sources` 与 `outbound-settings`；Python 策展独立令牌桶/熔断、`http_timeout=60s` 白名单与严格 `knowledge-wiki-draft-v1` 模板/端点；OpenAPI v1.1.93 补齐 `curate-chunk` 错误响应。
+- 2026-11-26：P018 Phase 1 Ticket 05 实施——V51 策展作业请求快照与日额度索引；`curation-jobs` 受理/查询、90 秒续约 Worker、8k-12k 分块、Java 严格输出校验、整作业原子 `IN_REVIEW` 落库与 `CONFLICT_SKIPPED`；逐页审核/引用核验闭环沿用 T01 并补引用修正/删除解阻与建议 OWNER 批准二次确认；OpenAPI v1.1.94 同步。
+- 2026-11-27：P018 Phase 1 Ticket 06 实施——管理端 `KnowledgeBasePage` 最小 Wiki 闭环（受众/页面类型/状态筛选与标签、受众扩大二次确认、外发安全开关、AI 编译与逐页审核/微调/覆写/退回）；新增只读 `getKnowledgeWorkingRevision`（仅 ROLE-001）支撑审核详情；`listKnowledgeArticles` 新增 `revisionStatus` 筛选；OpenAPI v1.1.96 与 Client 同步。
+- 2026-11-27：P018 Phase 1 Ticket 07 实施——新增 `tests/agent_eval/wiki_retrieval/`（30 页/107 题检索评测集与两步导航 harness，`Recall@3`/`Precision@1`/无答案识别/证据落地指标）；OpenAPI v1.1.97 为 `createKnowledgeArticle` 补 `confirmOwnerExposure`；修复缺口写入阻断 L3、非经理工作修订版元数据、DISABLED 摘要来源、丢弃审计等 Level C Review 发现；真实模型评测因本机缺模型网关配置未执行，ADR-024 门槛待负责人环境验证。

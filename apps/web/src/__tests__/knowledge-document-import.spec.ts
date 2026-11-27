@@ -181,7 +181,7 @@ describe('21.b 知识文档导入交互', () => {
     expect(knowledgePageSource).toContain('canImportKnowledgeDocuments(auth.user?.roles ?? [])')
     expect(knowledgePageSource).toContain('<div v-if="canManage" class="knowledge-actions">')
     expect(knowledgePageSource).toContain('<KnowledgeDocumentImportDialog\n      v-if="canManage"')
-    expect(knowledgePageSource).toContain("getKnowledgeArticle({ path: { articleId } })")
+    expect(knowledgePageSource).toContain('getKnowledgeArticle({ path: { articleId }, throwOnError: false })')
     expect(knowledgePageSource).toContain('openEdit(data)')
     expect(knowledgePageSource).toContain('@imported="() => load()"')
     expect(importDialogSource).toContain("emit('editDraft', articleId)")

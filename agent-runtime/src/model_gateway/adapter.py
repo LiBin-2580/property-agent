@@ -172,6 +172,7 @@ class OpenAICompatibleAdapter:
 
     async def complete_structured(
         self, request: StructuredRequest, *, agent_run_id: str, max_retries: int | None,
+        attempt_timeout: float | None = None,
     ) -> ChatCompletionResponse:
         """Preserve the deployed business binding, reply DTO and retry budget at the boundary."""
         prompt = CompletionPrompt(
@@ -184,7 +185,7 @@ class OpenAICompatibleAdapter:
             prompt, lambda raw: parse_structured_response(raw, request),
             model_id=self._client.deployed_model, model_config_revision=None,
             policy=self._client.business_policy, agent_run_id=agent_run_id,
-            max_retries=max_retries,
+            max_retries=max_retries, attempt_timeout=attempt_timeout,
             business_versions=(request.prompt_version, request.schema_version),
         )
 
@@ -194,7 +195,7 @@ class OpenAICompatibleAdapter:
         policy: tuple[TokenBucket, CircuitBreaker],
         authorize: Callable[[bytes], None] | None = None,
         business_versions: tuple[str, str] | None = None, max_retries: int | None = 0,
-        auxiliary: bool = False,
+        auxiliary: bool = False, attempt_timeout: float | None = None,
     ) -> T:
         payload = self._payload(prompt, model_id)
         if business_versions is not None:
@@ -209,7 +210,9 @@ class OpenAICompatibleAdapter:
             schema_version=business_versions[1] if business_versions else "",
             max_retries=max_retries,
             reserved_capacity=_SUMMARY_RESERVED_TOKENS if auxiliary else 0,
-            attempt_timeout=_SUMMARY_ATTEMPT_TIMEOUT_SECONDS if auxiliary else None,
+            attempt_timeout=(
+                _SUMMARY_ATTEMPT_TIMEOUT_SECONDS if auxiliary else attempt_timeout
+            ),
         )
 
 

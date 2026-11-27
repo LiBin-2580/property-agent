@@ -64,6 +64,7 @@ class LiveModelGateway:
         *,
         agent_run_id: str = "",
         max_retries: int | None = None,
+        attempt_timeout: float | None = None,
     ) -> ChatCompletionResponse:
         """调用配置的真实模型。"""
         self.call_count += 1
@@ -71,6 +72,7 @@ class LiveModelGateway:
             request,
             agent_run_id=agent_run_id,
             max_retries=max_retries,
+            attempt_timeout=attempt_timeout,
         )
         self.last_response = response
         return response

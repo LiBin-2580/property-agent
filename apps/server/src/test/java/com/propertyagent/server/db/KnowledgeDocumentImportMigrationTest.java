@@ -91,12 +91,14 @@ class KnowledgeDocumentImportMigrationTest {
     private static UUID insertArticle(Connection conn, String tenantId, String communityId) throws SQLException {
         UUID id = UUID.randomUUID();
         try (PreparedStatement ps = conn.prepareStatement(
-                "INSERT INTO knowledge_article (id, tenant_id, community_id, title, content) VALUES (?,?,?,?,?)")) {
+                "INSERT INTO knowledge_article (id, tenant_id, community_id, slug, title, content)"
+                        + " VALUES (?,?,?,?,?,?)")) {
             ps.setObject(1, id);
             ps.setObject(2, UUID.fromString(tenantId));
             ps.setObject(3, UUID.fromString(communityId));
-            ps.setString(4, "21b 测试文章 " + id);
-            ps.setString(5, "M1 约束测试正文");
+            ps.setString(4, "page-" + id.toString().replace("-", "").substring(0, 12));
+            ps.setString(5, "21b 测试文章 " + id);
+            ps.setString(6, "M1 约束测试正文");
             ps.executeUpdate();
         }
         return id;

@@ -1103,28 +1103,270 @@ export type ImportErrorPage = PageInfo & {
 
 export type KnowledgeArticleStatus = 'DRAFT' | 'PUBLISHED' | 'DISABLED';
 
+export type KnowledgePageType = 'FAQ' | 'POLICY' | 'SOP' | 'TROUBLESHOOTING' | 'GLOSSARY';
+
+export type KnowledgeAudienceType = 'OWNER' | 'STAFF' | 'REPAIR' | 'COLLECTION';
+
+export type KnowledgeRevisionStatus = 'DRAFT' | 'IN_REVIEW' | 'PUBLISHED' | 'SUPERSEDED' | 'REJECTED';
+
+export type KnowledgeAudienceRule = {
+    audience: KnowledgeAudienceType;
+    /**
+     * 仅 audience=STAFF 时可配置；null 或空数组默认仅 ROLE-001 可见。
+     */
+    allowedRoles?: Array<string> | null;
+};
+
 export type KnowledgeArticleCreateRequest = {
     title: string;
     content: string;
     category?: string;
+    slug?: string;
+    pageType?: KnowledgePageType;
+    summary?: string;
+    aliases?: Array<string>;
+    audiences?: Array<KnowledgeAudienceRule>;
+    /**
+     * audiences 含 OWNER 时必须为 true，否则 409 OWNER_EXPOSURE_CONFIRMATION_REQUIRED；确认创建后写入受众差量审计
+     */
+    confirmOwnerExposure?: boolean;
 };
 
 export type KnowledgeArticleUpdateRequest = {
     title: string;
     content: string;
     category?: string;
+    pageType?: KnowledgePageType;
+    summary?: string;
+    aliases?: Array<string>;
 };
 
 export type KnowledgeArticleResponse = {
     id: string;
+    slug?: string;
+    pageType?: KnowledgePageType;
     title: string;
+    summary?: string | null;
+    aliases?: Array<string>;
     content: string;
     category?: string;
     status: KnowledgeArticleStatus;
+    /**
+     * 乐观锁版本（Lock Version）
+     */
     version: string;
+    publishedVersionId?: string | null;
+    workingVersionId?: string | null;
+    workingVersionStatus?: KnowledgeRevisionStatus | null;
+    audiences?: Array<KnowledgeAudienceRule>;
     publishedAt?: string | null;
     publishedBy?: string | null;
     createdAt: string;
+};
+
+export type KnowledgeWorkingRevisionEditRequest = {
+    title: string;
+    summary?: string;
+    aliases?: Array<string>;
+    category?: string | null;
+    contentMd: string;
+    /**
+     * 可选整体替换；提供时只允许修改既有引用 quote/locator，未列出的引用删除。
+     */
+    citations?: Array<KnowledgeCitationEditRequest>;
+};
+
+export type KnowledgeCitationEditRequest = {
+    id: string;
+    quote: string;
+    locator?: string | null;
+};
+
+export type KnowledgeCitationResponse = {
+    id: string;
+    sectionId?: string | null;
+    sourceType: 'IMPORT_DOCUMENT' | 'ARTICLE' | 'POLICY_REF' | 'CONVERSATION_REDACTED';
+    sourceRefText?: string | null;
+    locator?: string | null;
+    quote: string;
+    verified: boolean;
+    /**
+     * 由 knowledge_source_document.cleanup_status=DELETED 派生
+     */
+    sourceArchived: boolean;
+};
+
+export type KnowledgeRevisionResponse = {
+    id: string;
+    articleId: string;
+    revisionNo: number;
+    title: string;
+    summary?: string | null;
+    aliases?: Array<string>;
+    category?: string | null;
+    contentMd: string;
+    status: KnowledgeRevisionStatus;
+    sourceKind: 'MANUAL' | 'IMPORT' | 'LLM_DRAFT' | 'ROLLBACK';
+    citations?: Array<KnowledgeCitationResponse>;
+    piiWarnings?: Array<string>;
+    dynamicFactWarnings?: Array<string>;
+    createdAt: string;
+};
+
+export type KnowledgeRevisionApproveRequest = {
+    confirmOwnerExposure?: boolean;
+    overrideUnverifiedCitations?: boolean;
+    overrideReason?: string | null;
+};
+
+export type KnowledgeAudienceUpdateRequest = {
+    audiences: Array<KnowledgeAudienceRule>;
+    confirmOwnerExposure?: boolean;
+};
+
+export type KnowledgeOutboundSettingsResponse = {
+    curationOutboundEnabled: boolean;
+    internalWikiOutboundEnabled: boolean;
+    version: number;
+    updatedAt?: string | null;
+};
+
+export type KnowledgeOutboundSettingsUpdateRequest = {
+    curationOutboundEnabled: boolean;
+    internalWikiOutboundEnabled: boolean;
+    version: number;
+};
+
+export type KnowledgeCurationSourceResponse = {
+    sourceDocumentId: string;
+    sourceFormat: 'pdf' | 'docx' | 'text';
+    charCount: number;
+    originalExpiresAt?: string | null;
+    createdAt: string;
+};
+
+export type KnowledgeCurationJobCreateRequest = {
+    jobType: 'COMPILE_IMPORT' | 'COMPILE_TEXT' | 'ENRICH_LEGACY' | 'GAP_TO_FAQ' | 'REORGANIZE' | 'REFRESH_DIFF';
+    sourceDocumentId?: string;
+    rawText?: string;
+    articleIds?: Array<string>;
+};
+
+export type KnowledgeCurationProposalItem = {
+    action: 'CREATE_PAGE' | 'UPDATE_PAGE';
+    articleId?: string | null;
+    revisionId?: string | null;
+    title: string;
+    status: 'IN_REVIEW' | 'CONFLICT_SKIPPED';
+    unverifiedCitationCount?: number;
+    warningCount?: number;
+    /**
+     * CONFLICT_SKIPPED 的内部原因（如 ACTIVE_WORKING_REVISION/SLUG_CONFLICT）
+     */
+    conflictReason?: string | null;
+    /**
+     * 提案建议受众；落库仍默认 STAFF，向 OWNER 开放须批准时经 I9 显式确认
+     */
+    suggestedAudience?: 'OWNER' | 'STAFF' | null;
+};
+
+export type KnowledgeCurationJobResponse = {
+    jobId: string;
+    jobType: 'COMPILE_IMPORT' | 'COMPILE_TEXT' | 'ENRICH_LEGACY' | 'GAP_TO_FAQ' | 'REORGANIZE' | 'REFRESH_DIFF';
+    status: 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED';
+    /**
+     * 失败时稳定错误码：EXTERNAL_SEND_DISABLED / FORBIDDEN / CURATION_MODEL_UNAVAILABLE / INVALID_MODEL_OUTPUT / CURATION_SOURCE_UNAVAILABLE / CURATION_LEASE_EXPIRED / CURATION_LEASE_LOST / CURATION_OUTPUT_LIMIT_EXCEEDED / CURATION_TARGET_NOT_FOUND / CURATION_AUTH_FAILED / CURATION_REQUEST_INVALID / CURATION_FAILED
+     */
+    errorCode?: string | null;
+    proposals?: Array<KnowledgeCurationProposalItem>;
+    createdAt: string;
+    updatedAt?: string | null;
+};
+
+export type WikiIndexRequest = {
+    mode: 'FLAT' | 'CATEGORIES' | 'CATEGORY_PAGES';
+    category?: string | null;
+};
+
+export type WikiIndexPageItem = {
+    pageId: string;
+    title: string;
+    /**
+     * 存量页可能未标注类型；null 表示未分类页面类型，不影响受众与发布态。
+     */
+    pageType: KnowledgePageType | null;
+    category?: string | null;
+    summary: string;
+    aliases: Array<string>;
+    headings: Array<string>;
+    supersededByPageId?: string | null;
+};
+
+export type WikiIndexCategoryItem = {
+    category: string;
+    pageCount: number;
+    sampleTitles: Array<string>;
+};
+
+export type WikiIndexResponse = {
+    mode: 'FLAT' | 'CATEGORIES_REQUIRED' | 'CATEGORY_PAGES';
+    totalPages: number;
+    pages?: Array<WikiIndexPageItem>;
+    categories?: Array<WikiIndexCategoryItem>;
+};
+
+export type WikiReadPagesRequest = {
+    pageIds: Array<string>;
+};
+
+export type WikiSectionItem = {
+    sectionId: string;
+    versionId: string;
+    articleId: string;
+    anchor: string;
+    heading?: string | null;
+    headingPath: Array<string>;
+    content: string;
+};
+
+export type WikiLinkedHint = {
+    relation: 'SUPERSEDES' | 'PREREQUISITE';
+    targetPageId: string;
+    targetTitle: string;
+    summary: string;
+};
+
+export type WikiReadPageItem = {
+    pageId: string;
+    versionId: string;
+    title: string;
+    category?: string | null;
+    sections: Array<WikiSectionItem>;
+    linkedHints?: Array<WikiLinkedHint>;
+};
+
+export type WikiReadPagesResponse = {
+    pages: Array<WikiReadPageItem>;
+    truncated: boolean;
+};
+
+export type KnowledgeCurateChunkRequest = {
+    jobId: string;
+    jobType: 'COMPILE_IMPORT' | 'COMPILE_TEXT' | 'ENRICH_LEGACY' | 'GAP_TO_FAQ' | 'REORGANIZE' | 'REFRESH_DIFF';
+    chunkIndex: number;
+    totalChunks: number;
+    chunkText: string;
+    wikiIndex: Array<WikiIndexPageItem>;
+    existingJobSlugs?: Array<string>;
+};
+
+export type KnowledgeCurateChunkResponse = {
+    schemaVersion: 'knowledge-wiki-draft-v1';
+    modelId: string;
+    promptVersion: string;
+    proposals: Array<{
+        [key: string]: unknown;
+    }>;
 };
 
 export type KnowledgeArticlePage = PageInfo & {
@@ -3301,20 +3543,6 @@ export type AgentBillSummary = {
     status: BillStatus;
 };
 
-export type KnowledgeSearchRequest = {
-    query: string;
-    limit?: number;
-};
-
-export type KnowledgeSearchResponse = {
-    items: Array<{
-        articleId: string;
-        title: string;
-        snippet: string;
-        score?: number;
-    }>;
-};
-
 export type AgentReplyRequest = {
     conversationId: string;
     content: string;
@@ -3332,10 +3560,17 @@ export type AgentReplyRequest = {
     sources?: Array<AgentReplySource>;
 };
 
+/**
+ * 知识/业务引用来源；P018 扩展 versionId/sectionId/anchor/headingPath 供管理端与审计追溯，所有业主端响应必须裁剪内部 versionId 与 sectionId。
+ */
 export type AgentReplySource = {
     reference: string;
     title?: string;
     snippet?: string;
+    versionId?: string | null;
+    sectionId?: string | null;
+    anchor?: string | null;
+    headingPath?: Array<string> | null;
 };
 
 export type AgentWorkOrderCreateRequest = {
@@ -3471,6 +3706,10 @@ export type AgentCreateWorkItemRequest = {
     objectId?: string;
     summary: string;
     attachmentIds?: Array<string>;
+    /**
+     * P018 仅 CUSTOMER_SERVICE 因无命中或依据不足转人工时传入，由 Java 在 ToolPipeline 幂等事务内脱敏写入 knowledge_gap_occurrence 与 knowledge_gap。
+     */
+    knowledgeGapReason?: 'NO_MATCH' | 'INSUFFICIENT' | null;
 };
 
 export type ToolOutcome = 'EXECUTED' | 'PENDING_APPROVAL' | 'WORK_ITEM_CREATED' | 'REJECTED' | 'NEEDS_HUMAN' | 'FAILED';
@@ -7747,13 +7986,25 @@ export type ListKnowledgeArticlesData = {
          * 按现有 category 字符串精确匹配，保留大小写和首尾字符，不 trim。 省略则不按分类筛选；显式空字符串按空字符串精确匹配；未知值返回 200、total=0、items=[]。 超过 64 字符返回 400 VALIDATION_FAILED；null 分类不映射为可查询的“未分类”。不新增分类字典或完整候选 operation。
          */
         category?: string;
+        /**
+         * P018 可选受众筛选（OWNER/STAFF/REPAIR/COLLECTION）；ROLE-002/003 仍受自身可见范围约束。
+         */
+        audience?: KnowledgeAudienceType;
+        /**
+         * P018 可选知识页类型筛选。
+         */
+        pageType?: KnowledgePageType;
+        /**
+         * P018 可选修订版状态筛选（DRAFT/IN_REVIEW/PUBLISHED），与列表“修订版”标签同语义： DRAFT/IN_REVIEW 匹配当前活跃工作修订版；PUBLISHED 匹配无活跃工作修订版的已发布页。 ROLE-002/003 对 DRAFT/IN_REVIEW 一律返回 200 空列表，不泄露草稿状态。
+         */
+        revisionStatus?: 'DRAFT' | 'IN_REVIEW' | 'PUBLISHED';
     };
     url: '/knowledge/articles';
 };
 
 export type ListKnowledgeArticlesErrors = {
     /**
-     * 非法或空 status、category 超长、offset/limit 负值、越界、非整数或类型错误；固定 detail“知识列表查询参数无效”，code=VALIDATION_FAILED；不包含 rejectedValue、查询词或 SQL。
+     * 非法或空 status、category 超长、audience/pageType 枚举外值、offset/limit 负值、越界、非整数或类型错误；固定 detail“知识列表查询参数无效”，code=VALIDATION_FAILED；不包含 rejectedValue、查询词或 SQL。
      */
     400: ProblemDetails & {
         code: 'VALIDATION_FAILED';
@@ -7797,6 +8048,10 @@ export type CreateKnowledgeArticleData = {
 
 export type CreateKnowledgeArticleErrors = {
     /**
+     * slug 在 (tenant_id, community_id) 下已存在（code=SLUG_CONFLICT）； 或向 OWNER 开放受众缺少显式确认（code=OWNER_EXPOSURE_CONFIRMATION_REQUIRED）。
+     */
+    409: ProblemDetails;
+    /**
      * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
      */
     503: ProblemDetails;
@@ -7824,6 +8079,10 @@ export type GetKnowledgeArticleData = {
 
 export type GetKnowledgeArticleErrors = {
     /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
      * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
      */
     503: ProblemDetails;
@@ -7850,6 +8109,10 @@ export type UpdateKnowledgeArticleData = {
 };
 
 export type UpdateKnowledgeArticleErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
     /**
      * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
      */
@@ -7909,6 +8172,10 @@ export type DisableKnowledgeArticleData = {
 
 export type DisableKnowledgeArticleErrors = {
     /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
      * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
      */
     503: ProblemDetails;
@@ -7924,6 +8191,402 @@ export type DisableKnowledgeArticleResponses = {
 };
 
 export type DisableKnowledgeArticleResponse = DisableKnowledgeArticleResponses[keyof DisableKnowledgeArticleResponses];
+
+export type DiscardKnowledgeWorkingRevisionData = {
+    body?: never;
+    path: {
+        articleId: string;
+    };
+    query?: {
+        /**
+         * 可选退回或丢弃原因（最长 300 字符）
+         */
+        reason?: string;
+    };
+    url: '/knowledge/articles/{articleId}/working-revision';
+};
+
+export type DiscardKnowledgeWorkingRevisionErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type DiscardKnowledgeWorkingRevisionError = DiscardKnowledgeWorkingRevisionErrors[keyof DiscardKnowledgeWorkingRevisionErrors];
+
+export type DiscardKnowledgeWorkingRevisionResponses = {
+    /**
+     * 已丢弃或退回
+     */
+    204: void;
+};
+
+export type DiscardKnowledgeWorkingRevisionResponse = DiscardKnowledgeWorkingRevisionResponses[keyof DiscardKnowledgeWorkingRevisionResponses];
+
+export type GetKnowledgeWorkingRevisionData = {
+    body?: never;
+    path: {
+        articleId: string;
+    };
+    query?: never;
+    url: '/knowledge/articles/{articleId}/working-revision';
+};
+
+export type GetKnowledgeWorkingRevisionErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetKnowledgeWorkingRevisionError = GetKnowledgeWorkingRevisionErrors[keyof GetKnowledgeWorkingRevisionErrors];
+
+export type GetKnowledgeWorkingRevisionResponses = {
+    /**
+     * 当前工作修订版详情
+     */
+    200: KnowledgeRevisionResponse;
+};
+
+export type GetKnowledgeWorkingRevisionResponse = GetKnowledgeWorkingRevisionResponses[keyof GetKnowledgeWorkingRevisionResponses];
+
+export type EditKnowledgeReviewRevisionData = {
+    body: KnowledgeWorkingRevisionEditRequest;
+    path: {
+        articleId: string;
+    };
+    query?: never;
+    url: '/knowledge/articles/{articleId}/working-revision';
+};
+
+export type EditKnowledgeReviewRevisionErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type EditKnowledgeReviewRevisionError = EditKnowledgeReviewRevisionErrors[keyof EditKnowledgeReviewRevisionErrors];
+
+export type EditKnowledgeReviewRevisionResponses = {
+    /**
+     * 更新后的待审修订版
+     */
+    200: KnowledgeRevisionResponse;
+};
+
+export type EditKnowledgeReviewRevisionResponse = EditKnowledgeReviewRevisionResponses[keyof EditKnowledgeReviewRevisionResponses];
+
+export type ApproveKnowledgeWorkingRevisionData = {
+    body?: KnowledgeRevisionApproveRequest;
+    path: {
+        articleId: string;
+    };
+    query?: never;
+    url: '/knowledge/articles/{articleId}/working-revision/approve';
+};
+
+export type ApproveKnowledgeWorkingRevisionErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ApproveKnowledgeWorkingRevisionError = ApproveKnowledgeWorkingRevisionErrors[keyof ApproveKnowledgeWorkingRevisionErrors];
+
+export type ApproveKnowledgeWorkingRevisionResponses = {
+    /**
+     * 已批准发布
+     */
+    200: KnowledgeArticleResponse;
+};
+
+export type ApproveKnowledgeWorkingRevisionResponse = ApproveKnowledgeWorkingRevisionResponses[keyof ApproveKnowledgeWorkingRevisionResponses];
+
+export type UpdateKnowledgeArticleAudiencesData = {
+    body: KnowledgeAudienceUpdateRequest;
+    path: {
+        articleId: string;
+    };
+    query?: never;
+    url: '/knowledge/articles/{articleId}/audiences';
+};
+
+export type UpdateKnowledgeArticleAudiencesErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type UpdateKnowledgeArticleAudiencesError = UpdateKnowledgeArticleAudiencesErrors[keyof UpdateKnowledgeArticleAudiencesErrors];
+
+export type UpdateKnowledgeArticleAudiencesResponses = {
+    /**
+     * 受众已更新
+     */
+    200: KnowledgeArticleResponse;
+};
+
+export type UpdateKnowledgeArticleAudiencesResponse = UpdateKnowledgeArticleAudiencesResponses[keyof UpdateKnowledgeArticleAudiencesResponses];
+
+export type GetKnowledgeOutboundSettingsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/knowledge/outbound-settings';
+};
+
+export type GetKnowledgeOutboundSettingsErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetKnowledgeOutboundSettingsError = GetKnowledgeOutboundSettingsErrors[keyof GetKnowledgeOutboundSettingsErrors];
+
+export type GetKnowledgeOutboundSettingsResponses = {
+    /**
+     * 当前外发开关配置
+     */
+    200: KnowledgeOutboundSettingsResponse;
+};
+
+export type GetKnowledgeOutboundSettingsResponse = GetKnowledgeOutboundSettingsResponses[keyof GetKnowledgeOutboundSettingsResponses];
+
+export type UpdateKnowledgeOutboundSettingsData = {
+    body: KnowledgeOutboundSettingsUpdateRequest;
+    path?: never;
+    query?: never;
+    url: '/knowledge/outbound-settings';
+};
+
+export type UpdateKnowledgeOutboundSettingsErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type UpdateKnowledgeOutboundSettingsError = UpdateKnowledgeOutboundSettingsErrors[keyof UpdateKnowledgeOutboundSettingsErrors];
+
+export type UpdateKnowledgeOutboundSettingsResponses = {
+    /**
+     * 更新后的外发开关配置
+     */
+    200: KnowledgeOutboundSettingsResponse;
+};
+
+export type UpdateKnowledgeOutboundSettingsResponse = UpdateKnowledgeOutboundSettingsResponses[keyof UpdateKnowledgeOutboundSettingsResponses];
+
+export type UploadKnowledgeCurationSourceData = {
+    body: {
+        /**
+         * PDF/DOCX 文件，不超过 10 MiB；不支持 OCR
+         */
+        file: Blob | File;
+    };
+    headers: {
+        /**
+         * 幂等键（≤64 字符）；同键同载荷返回首次结果，同键不同载荷 409
+         */
+        'Idempotency-Key': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/knowledge/curation-sources';
+};
+
+export type UploadKnowledgeCurationSourceErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type UploadKnowledgeCurationSourceError = UploadKnowledgeCurationSourceErrors[keyof UploadKnowledgeCurationSourceErrors];
+
+export type UploadKnowledgeCurationSourceResponses = {
+    /**
+     * 来源文档已解析落库
+     */
+    201: KnowledgeCurationSourceResponse;
+};
+
+export type UploadKnowledgeCurationSourceResponse = UploadKnowledgeCurationSourceResponses[keyof UploadKnowledgeCurationSourceResponses];
+
+export type CreateKnowledgeCurationJobData = {
+    body: KnowledgeCurationJobCreateRequest;
+    headers: {
+        /**
+         * 幂等键（≤64 字符）；同键同载荷返回首次结果，同键不同载荷 409
+         */
+        'Idempotency-Key': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/knowledge/curation-jobs';
+};
+
+export type CreateKnowledgeCurationJobErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    429: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type CreateKnowledgeCurationJobError = CreateKnowledgeCurationJobErrors[keyof CreateKnowledgeCurationJobErrors];
+
+export type CreateKnowledgeCurationJobResponses = {
+    /**
+     * 策展作业已受理排队
+     */
+    202: KnowledgeCurationJobResponse;
+};
+
+export type CreateKnowledgeCurationJobResponse = CreateKnowledgeCurationJobResponses[keyof CreateKnowledgeCurationJobResponses];
+
+export type GetKnowledgeCurationJobData = {
+    body?: never;
+    path: {
+        jobId: string;
+    };
+    query?: never;
+    url: '/knowledge/curation-jobs/{jobId}';
+};
+
+export type GetKnowledgeCurationJobErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetKnowledgeCurationJobError = GetKnowledgeCurationJobErrors[keyof GetKnowledgeCurationJobErrors];
+
+export type GetKnowledgeCurationJobResponses = {
+    /**
+     * 作业状态与逐页提案摘要（含 CONFLICT_SKIPPED 与核验告警）
+     */
+    200: KnowledgeCurationJobResponse;
+};
+
+export type GetKnowledgeCurationJobResponse = GetKnowledgeCurationJobResponses[keyof GetKnowledgeCurationJobResponses];
 
 export type ListConversationsData = {
     body?: never;
@@ -12846,8 +13509,8 @@ export type AgentQueryContextResponses = {
 
 export type AgentQueryContextResponse = AgentQueryContextResponses[keyof AgentQueryContextResponses];
 
-export type AgentKnowledgeSearchData = {
-    body: KnowledgeSearchRequest;
+export type AgentReadWikiIndexData = {
+    body: WikiIndexRequest;
     headers: {
         /**
          * Agent Run 唯一标识，用于审计与幂等关联
@@ -12856,26 +13519,57 @@ export type AgentKnowledgeSearchData = {
     };
     path?: never;
     query?: never;
-    url: '/internal/agent-tools/knowledge-search';
+    url: '/internal/agent-tools/wiki-index';
 };
 
-export type AgentKnowledgeSearchErrors = {
+export type AgentReadWikiIndexErrors = {
     /**
      * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
      */
     503: ProblemDetails;
 };
 
-export type AgentKnowledgeSearchError = AgentKnowledgeSearchErrors[keyof AgentKnowledgeSearchErrors];
+export type AgentReadWikiIndexError = AgentReadWikiIndexErrors[keyof AgentReadWikiIndexErrors];
 
-export type AgentKnowledgeSearchResponses = {
+export type AgentReadWikiIndexResponses = {
     /**
-     * 检索结果
+     * 当前 WikiScope 下的紧凑 Wiki 目录或分类索引
      */
-    200: KnowledgeSearchResponse;
+    200: WikiIndexResponse;
 };
 
-export type AgentKnowledgeSearchResponse = AgentKnowledgeSearchResponses[keyof AgentKnowledgeSearchResponses];
+export type AgentReadWikiIndexResponse = AgentReadWikiIndexResponses[keyof AgentReadWikiIndexResponses];
+
+export type AgentReadWikiPagesData = {
+    body: WikiReadPagesRequest;
+    headers: {
+        /**
+         * Agent Run 唯一标识，用于审计与幂等关联
+         */
+        'X-Agent-Run-Id': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/internal/agent-tools/wiki-read-pages';
+};
+
+export type AgentReadWikiPagesErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type AgentReadWikiPagesError = AgentReadWikiPagesErrors[keyof AgentReadWikiPagesErrors];
+
+export type AgentReadWikiPagesResponses = {
+    /**
+     * 已发布章节与关联摘要
+     */
+    200: WikiReadPagesResponse;
+};
+
+export type AgentReadWikiPagesResponse = AgentReadWikiPagesResponses[keyof AgentReadWikiPagesResponses];
 
 export type AgentReplyMessageData = {
     body: AgentReplyRequest;
@@ -13330,6 +14024,47 @@ export type AgentCreateWorkItemResponses = {
 };
 
 export type AgentCreateWorkItemResponse = AgentCreateWorkItemResponses[keyof AgentCreateWorkItemResponses];
+
+export type CurateKnowledgeChunkData = {
+    body: KnowledgeCurateChunkRequest;
+    path?: never;
+    query?: never;
+    url: '/internal/runtime/knowledge/curate-chunk';
+};
+
+export type CurateKnowledgeChunkErrors = {
+    /**
+     * 服务签名无效
+     */
+    401: StaffRuntimeAuthError;
+    /**
+     * 调用方不是受信任的 java-api
+     */
+    403: StaffRuntimeError;
+    /**
+     * 请求字段未通过校验
+     */
+    422: StaffRuntimeValidationError;
+    /**
+     * 模型输出不符合 knowledge-wiki-draft-v1，未降级写入
+     */
+    502: StaffRuntimeError;
+    /**
+     * 模型、依赖或出站许可不可用，详见安全错误码
+     */
+    503: StaffRuntimeError;
+};
+
+export type CurateKnowledgeChunkError = CurateKnowledgeChunkErrors[keyof CurateKnowledgeChunkErrors];
+
+export type CurateKnowledgeChunkResponses = {
+    /**
+     * 分块结构化编译提案
+     */
+    200: KnowledgeCurateChunkResponse;
+};
+
+export type CurateKnowledgeChunkResponse = CurateKnowledgeChunkResponses[keyof CurateKnowledgeChunkResponses];
 
 export type ReadRuntimeOperationsSnapshotData = {
     body: RuntimeOperationsSnapshotRequest;

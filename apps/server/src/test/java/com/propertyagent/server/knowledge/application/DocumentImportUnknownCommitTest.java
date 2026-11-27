@@ -101,14 +101,18 @@ class DocumentImportUnknownCommitTest {
         when(json.writeValueAsString(any())).thenReturn(successJson);
         when(json.readValue(successJson, KnowledgeDocumentImportResponse.class)).thenReturn(successResponse);
 
+        DocumentImportTempFileService tempFiles = new DocumentImportTempFileService(tempRoot.toString());
+        DocumentImportActivityRegistry activity = new DocumentImportActivityRegistry();
+        DocumentSourceWorkflow workflow = new DocumentSourceWorkflow(tempFiles, parser, credentials,
+                transactions, activity, objects, json);
         KnowledgeDocumentImportApplicationService service = new KnowledgeDocumentImportApplicationService(
-                codec, new DocumentImportTempFileService(tempRoot.toString()), parser, credentials, transactions,
-                new DocumentImportActivityRegistry(), objects, articles, actors, audits, json);
+                codec, credentials, transactions, workflow, articles,
+                mock(com.propertyagent.server.knowledge.application.KnowledgePageBootstrapService.class),
+                actors, audits, json);
         TenantContext scope = new TenantContext(tenantId, communityId, actorId);
         try (TenantContext.Scope ignored = TenantContext.bind(scope)) {
-            DocumentImportOutcome outcome = service.importDocument(new MockMultipartFile("file", "private.pdf",
-                    "application/pdf", payload), title, null, rawKey);
-            assertEquals(201, outcome.httpStatus());
+            SourceWorkflowOutcome<KnowledgeDocumentImportResponse> outcome = service.importDocument(
+                    new MockMultipartFile("file", "private.pdf", "application/pdf", payload), title, null, rawKey);
             assertEquals(true, outcome.replayed());
             assertNotNull(outcome.success());
             assertEquals(articleId, outcome.success().articleId());

@@ -1,13 +1,13 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.89
+  version: 1.1.97
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-11-25
+  last_updated: 2026-11-26
   last_reviewed: 2026-10-04
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -61,7 +61,7 @@ x-p017-t041-phase1-design:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.89
+  version: 1.1.97
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -2834,8 +2834,9 @@ paths:
       tags: [knowledge]
       summary: 知识库条目列表
       description: >-
-        ROLE-001/002/003 读取当前可信 Tenant/Community 内的知识条目，不扩大既有可见范围（FR-CS-001/012、BR-035、AC-048）。
-        省略 status 时包含 DRAFT/PUBLISHED；提供时只接受 DRAFT/PUBLISHED/DISABLED，显式空串或非法值为 400。
+        ROLE-001/002/003 读取当前可信 Tenant/Community 内的知识页（FR-CS-001/012、FR-KB-001、BR-035、AC-048）。
+        P018 权限收紧：服务端经库内活角色校验——ROLE-001 可见本小区全部状态与受众；ROLE-002/003 仅可见 PUBLISHED 且受众为 OWNER 或 STAFF.allowed_roles 含自身活角色的知识页（查询 status=DRAFT|DISABLED 返回 200 空列表）。
+        省略 status 时 ROLE-001 包含 DRAFT/PUBLISHED；提供时只接受 DRAFT/PUBLISHED/DISABLED，显式空串或非法值为 400。
         标题/正文 keyword 匹配在括号内 OR，其他条件与可信双域约束为 AND；count/page 共用同一过滤谓词，过滤先于分页。
         单个列表请求为只读 REPEATABLE_READ，total/items 来自同一数据库快照；按 updated_at DESC、id ASC 稳定排序。
         不新增 asOf；不同请求间的 offset 分页不承诺冻结数据。offset 超出 total 时返回 200 空 items，保留真实 total。
@@ -2871,6 +2872,23 @@ paths:
             省略则不按分类筛选；显式空字符串按空字符串精确匹配；未知值返回 200、total=0、items=[]。
             超过 64 字符返回 400 VALIDATION_FAILED；null 分类不映射为可查询的“未分类”。不新增分类字典或完整候选 operation。
           schema: { type: string, maxLength: 64 }
+        - name: audience
+          in: query
+          description: P018 可选受众筛选（OWNER/STAFF/REPAIR/COLLECTION）；ROLE-002/003 仍受自身可见范围约束。
+          schema: { $ref: '#/components/schemas/KnowledgeAudienceType' }
+        - name: pageType
+          in: query
+          description: P018 可选知识页类型筛选。
+          schema: { $ref: '#/components/schemas/KnowledgePageType' }
+        - name: revisionStatus
+          in: query
+          description: >-
+            P018 可选修订版状态筛选（DRAFT/IN_REVIEW/PUBLISHED），与列表“修订版”标签同语义：
+            DRAFT/IN_REVIEW 匹配当前活跃工作修订版；PUBLISHED 匹配无活跃工作修订版的已发布页。
+            ROLE-002/003 对 DRAFT/IN_REVIEW 一律返回 200 空列表，不泄露草稿状态。
+          schema:
+            type: string
+            enum: [DRAFT, IN_REVIEW, PUBLISHED]
       responses:
         '200':
           description: 相同过滤谓词与同一快照的知识条目分页列表；无结果为 total=0、items=[]，超 total 空页保留真实 total。
@@ -2879,7 +2897,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/KnowledgeArticlePage'
         '400':
-          description: 非法或空 status、category 超长、offset/limit 负值、越界、非整数或类型错误；固定 detail“知识列表查询参数无效”，code=VALIDATION_FAILED；不包含 rejectedValue、查询词或 SQL。
+          description: 非法或空 status、category 超长、audience/pageType 枚举外值、offset/limit 负值、越界、非整数或类型错误；固定 detail“知识列表查询参数无效”，code=VALIDATION_FAILED；不包含 rejectedValue、查询词或 SQL。
           content:
             application/problem+json:
               schema:
@@ -2925,12 +2943,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KnowledgeArticleResponse'
+        '409':
+          description: >-
+            slug 在 (tenant_id, community_id) 下已存在（code=SLUG_CONFLICT）；
+            或向 OWNER 开放受众缺少显式确认（code=OWNER_EXPOSURE_CONFIRMATION_REQUIRED）。
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /knowledge/articles/{articleId}:
     get:
       operationId: getKnowledgeArticle
       tags: [knowledge]
-      summary: 知识条目详情
+      summary: 知识页详情
+      description: ROLE-001 可见全部状态与受众；ROLE-002/003 仅可见授权 PUBLISHED 知识页，草稿或无权内部页返回 404（P018）。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
       parameters:
         - { $ref: '#/components/parameters/ArticleIdParam' }
@@ -2941,12 +2967,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KnowledgeArticleResponse'
+        '404': { $ref: '#/components/responses/ProblemResponse' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     put:
       operationId: updateKnowledgeArticle
       tags: [knowledge]
-      summary: 编辑知识条目
-      description: 已发布条目编辑后版本递增；停用后重新发布必须产生新发布事件（STATE-KB-001）。
+      summary: 编辑知识页
+      description: >-
+        P018 升级（STATE-KB-001）：编辑 PUBLISHED 知识页改为创建或更新唯一活跃 DRAFT 修订版，旧 PUBLISHED 修订版与投影列继续服务且不递增 Lock Version（I8）；
+        若当前已存在 IN_REVIEW 工作修订版返回 409 WORKING_REVISION_IN_REVIEW；编辑 DISABLED 知识页生成 DRAFT 修订版但不改变页面状态。
       x-roles: [ROLE-001]
       parameters:
         - { $ref: '#/components/parameters/ArticleIdParam' }
@@ -2963,13 +2992,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KnowledgeArticleResponse'
+        '409': { $ref: '#/components/responses/ProblemResponse' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /knowledge/articles/{articleId}/publish:
     post:
       operationId: publishKnowledgeArticle
       tags: [knowledge]
-      summary: 发布知识条目
-      description: DRAFT → PUBLISHED（STATE-KB-001）。
+      summary: 发布知识页
+      description: >-
+        P018 STATE-KB-001：发布当前活跃工作修订版（ROLE-001 手工 DRAFT 允许直发，LLM_DRAFT 须走显式审核批准并校验引用落地）；
+        DISABLED 无工作草稿时原子克隆最新 SUPERSEDED 为新修订版发布；PUBLISHED 且无工作草稿返回 409 STATE_CONFLICT。
       x-roles: [ROLE-001]
       parameters:
         - { $ref: '#/components/parameters/ArticleIdParam' }
@@ -2986,8 +3018,8 @@ paths:
     post:
       operationId: disableKnowledgeArticle
       tags: [knowledge]
-      summary: 停用知识条目
-      description: PUBLISHED → DISABLED（STATE-KB-001）；停用内容不得用于自动回答。
+      summary: 停用知识页
+      description: PUBLISHED → DISABLED（STATE-KB-001 I6）；同事务将旧 PUBLISHED 置 SUPERSEDED 并将并发活跃工作草稿置 REJECTED(ARTICLE_DISABLED)。
       x-roles: [ROLE-001]
       parameters:
         - { $ref: '#/components/parameters/ArticleIdParam' }
@@ -2998,6 +3030,251 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KnowledgeArticleResponse'
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /knowledge/articles/{articleId}/working-revision:
+    get:
+      operationId: getKnowledgeWorkingRevision
+      tags: [knowledge]
+      summary: 查询当前工作修订版详情（P018 管理端审核）
+      description: >-
+        仅 ROLE-001 只读查询活跃工作修订版（DRAFT/IN_REVIEW），含正文、引用核验状态、
+        来源归档标识与 PII/动态事实告警，供逐页审核页展示未落地引用的修正/删除与覆写入口。
+        不改变修订版状态，不触发重新核验。无活跃工作修订版返回 404。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/ArticleIdParam' }
+      responses:
+        '200':
+          description: 当前工作修订版详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeRevisionResponse'
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+    put:
+      operationId: editKnowledgeReviewRevision
+      tags: [knowledge]
+      summary: 原地微调待审修订版（P018）
+      description: 仅 ROLE-001 原地微调 IN_REVIEW 修订版；保留 IN_REVIEW 与 source_kind，重跑确定性切分、引用落地核验与 PII/动态事实扫描。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/ArticleIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KnowledgeWorkingRevisionEditRequest'
+      responses:
+        '200':
+          description: 更新后的待审修订版
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeRevisionResponse'
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+    delete:
+      operationId: discardKnowledgeWorkingRevision
+      tags: [knowledge]
+      summary: 丢弃或退回活跃工作修订版（P018）
+      description: 将活跃 DRAFT/IN_REVIEW 修订版置 REJECTED 以释放单草稿槽位（I2）；从未发布页面仅有唯一草稿时拒绝 409 CANNOT_DISCARD_ONLY_DRAFT。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/ArticleIdParam' }
+        - name: reason
+          in: query
+          description: 可选退回或丢弃原因（最长 300 字符）
+          schema: { type: string, maxLength: 300 }
+      responses:
+        '204':
+          description: 已丢弃或退回
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /knowledge/articles/{articleId}/working-revision/approve:
+    post:
+      operationId: approveKnowledgeWorkingRevision
+      tags: [knowledge]
+      summary: 审核批准并发布待审修订版（P018）
+      description: >-
+        仅 ROLE-001 逐页审核批准 IN_REVIEW 修订版并按 I5 原子发布；存在 verified=false 引用且未带原因显式覆写时返 409 UNVERIFIED_CITATION；
+        涉及向 OWNER 开放受众须携带 confirmOwnerExposure=true 并写差量审计（I9）。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/ArticleIdParam' }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KnowledgeRevisionApproveRequest'
+      responses:
+        '200':
+          description: 已批准发布
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeArticleResponse'
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /knowledge/articles/{articleId}/audiences:
+    put:
+      operationId: updateKnowledgeArticleAudiences
+      tags: [knowledge]
+      summary: 更新知识页受众与角色白名单（P018）
+      description: 仅 ROLE-001；向 OWNER 开放或放宽 STAFF.allowed_roles 须显式二次确认并写入含 before/after 差量的 AuditEvent（I9）。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/ArticleIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KnowledgeAudienceUpdateRequest'
+      responses:
+        '200':
+          description: 受众已更新
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeArticleResponse'
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /knowledge/outbound-settings:
+    get:
+      operationId: getKnowledgeOutboundSettings
+      tags: [knowledge]
+      summary: 查询小区级知识外发安全开关（P018）
+      description: 仅 ROLE-001 查询当前小区策展与内部知识外发开关（默认均关闭）。
+      x-roles: [ROLE-001]
+      responses:
+        '200':
+          description: 当前外发开关配置
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeOutboundSettingsResponse'
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+    put:
+      operationId: updateKnowledgeOutboundSettings
+      tags: [knowledge]
+      summary: 更新小区级知识外发安全开关（P018）
+      description: 仅 ROLE-001 修改外发开关，需乐观锁 version 并写入含 before/after 差量的 AuditEvent。
+      x-roles: [ROLE-001]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KnowledgeOutboundSettingsUpdateRequest'
+      responses:
+        '200':
+          description: 更新后的外发开关配置
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeOutboundSettingsResponse'
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /knowledge/curation-sources:
+    post:
+      operationId: uploadKnowledgeCurationSource
+      tags: [knowledge]
+      summary: 上传待编译知识来源文档（P018）
+      description: >-
+        仅 ROLE-001；复用 V30 受限子进程安全解析（PDF/DOCX ≤10 MiB）与 knowledge_import_credential 幂等模型，
+        仅写入 knowledge_source_document（供后续 COMPILE_IMPORT 编译拆页），不强制生成单篇空草稿；90 天后同步清理原件二进制与 extracted_text。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: PDF/DOCX 文件，不超过 10 MiB；不支持 OCR
+      responses:
+        '201':
+          description: 来源文档已解析落库
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeCurationSourceResponse'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /knowledge/curation-jobs:
+    post:
+      operationId: createKnowledgeCurationJob
+      tags: [knowledge]
+      summary: 提交 LLM Wiki 编译策展作业（P018）
+      description: >-
+        仅 ROLE-001；提交前校验 knowledge_outbound_setting.curation_outbound_enabled（关闭返 403 EXTERNAL_SEND_DISABLED）与日额度（超限 429 CURATION_DAILY_LIMIT_EXCEEDED），
+        异步受理返回 202 Accepted；同 Idempotency-Key 同载荷重放返回既有作业，异载荷 409 IDEMPOTENCY_CONFLICT；仅产出 IN_REVIEW 提案，永不自动发布。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KnowledgeCurationJobCreateRequest'
+      responses:
+        '202':
+          description: 策展作业已受理排队
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeCurationJobResponse'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '429': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /knowledge/curation-jobs/{jobId}:
+    get:
+      operationId: getKnowledgeCurationJob
+      tags: [knowledge]
+      summary: 查询 LLM Wiki 编译策展作业状态与逐页提案（P018）
+      x-roles: [ROLE-001]
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 作业状态与逐页提案摘要（含 CONFLICT_SKIPPED 与核验告警）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeCurationJobResponse'
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /conversations:
     get:
@@ -6511,13 +6788,13 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
-  /internal/agent-tools/knowledge-search:
+  /internal/agent-tools/wiki-index:
     post:
-      operationId: agentKnowledgeSearch
+      operationId: agentReadWikiIndex
       tags: [agent-tools]
       x-internal: true
-      summary: 知识库检索
-      description: 仅检索 PUBLISHED 条目（BR-008）；无依据时返回空集，不编造答案（FR-CS-005）。
+      summary: 读取受众隔离的 Wiki 目录（P018）
+      description: L1 只读（ToolWhitelist Phase 1 仅限 CUSTOMER_SERVICE）；服务端按 AgentRun 推导 WikiScope，绝不接受请求体传入受众/租户；超 150 页或 6000 token 自动返回 CATEGORIES_REQUIRED。
       security:
         - serviceAuth: []
       parameters:
@@ -6527,14 +6804,39 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/KnowledgeSearchRequest'
+              $ref: '#/components/schemas/WikiIndexRequest'
       responses:
         '200':
-          description: 检索结果
+          description: 当前 WikiScope 下的紧凑 Wiki 目录或分类索引
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/KnowledgeSearchResponse'
+                $ref: '#/components/schemas/WikiIndexResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /internal/agent-tools/wiki-read-pages:
+    post:
+      operationId: agentReadWikiPages
+      tags: [agent-tools]
+      x-internal: true
+      summary: 按页读取已发布 Wiki 章节与 1 跳强关联摘要（P018）
+      description: L1 只读（ToolWhitelist Phase 1 仅限 CUSTOMER_SERVICE）；读取 1～3 张 PUBLISHED 且符合 WikiScope 的知识页章节（总正文硬上限 12,000 字）及最多 1 跳 ACTIVE SUPERSEDES/PREREQUISITE 摘要提示。
+      security:
+        - serviceAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/AgentRunHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WikiReadPagesRequest'
+      responses:
+        '200':
+          description: 已发布章节与关联摘要
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WikiReadPagesResponse'
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/reply-message:
     post:
@@ -6542,7 +6844,10 @@ paths:
       tags: [agent-tools]
       x-internal: true
       summary: Agent 自动回复/追问
-      description: L1 写：基于已发布知识库或业务查询结果回复；追问缺失信息（FR-CS-003/004/005）。
+      description: >-
+        L1 写：基于已发布知识库或业务查询结果回复；追问缺失信息（FR-CS-003/004/005）。
+        P018 硬门禁：当 CUSTOMER_SERVICE 发送 ANSWER 时，在 IdempotentCommand 前强制校验 sources 非空且每条均含合法 sectionId（归属当前双域、PUBLISHED 且含 OWNER 受众），
+        失败返 409 KNOWLEDGE_EVIDENCE_INVALID（不写幂等记录与消息，由 Runtime 路由至 create-work-item 转人工）；
         人工接管或对话暂停时拒绝（AC-008、FR-AGT-007）；不得覆盖人工确认信息（BR-009）。
       security:
         - serviceAuth: []
@@ -6891,6 +7196,58 @@ paths:
               schema:
                 $ref: '#/components/schemas/ToolResult'
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /internal/runtime/knowledge/curate-chunk:
+    post:
+      operationId: curateKnowledgeChunk
+      tags: [agent-runtime]
+      x-internal: true
+      summary: 单分块 LLM Wiki 编译提案（P018）
+      description: Java 后台策展 Worker 持 90 秒可续约租约经 serviceAuth 调用；使用独立 Model Gateway 模板与故障域（http_timeout 最高 60 秒），仅返回结构化 knowledge-wiki-draft-v1 提案，不直接写业务库或发布。
+      security:
+        - serviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KnowledgeCurateChunkRequest'
+      responses:
+        '200':
+          description: 分块结构化编译提案
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeCurateChunkResponse'
+        '401':
+          description: 服务签名无效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRuntimeAuthError'
+        '403':
+          description: 调用方不是受信任的 java-api
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRuntimeError'
+        '422':
+          description: 请求字段未通过校验
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRuntimeValidationError'
+        '502':
+          description: 模型输出不符合 knowledge-wiki-draft-v1，未降级写入
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRuntimeError'
+        '503':
+          description: 模型、依赖或出站许可不可用，详见安全错误码
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRuntimeError'
   /internal/runtime/ops/snapshot:
     post:
       operationId: readRuntimeOperationsSnapshot
@@ -8925,6 +9282,25 @@ components:
     KnowledgeArticleStatus:
       type: string
       enum: [DRAFT, PUBLISHED, DISABLED]
+    KnowledgePageType:
+      type: string
+      enum: [FAQ, POLICY, SOP, TROUBLESHOOTING, GLOSSARY]
+    KnowledgeAudienceType:
+      type: string
+      enum: [OWNER, STAFF, REPAIR, COLLECTION]
+    KnowledgeRevisionStatus:
+      type: string
+      enum: [DRAFT, IN_REVIEW, PUBLISHED, SUPERSEDED, REJECTED]
+    KnowledgeAudienceRule:
+      type: object
+      additionalProperties: false
+      required: [audience]
+      properties:
+        audience: { $ref: '#/components/schemas/KnowledgeAudienceType' }
+        allowedRoles:
+          type: [array, "null"]
+          description: 仅 audience=STAFF 时可配置；null 或空数组默认仅 ROLE-001 可见。
+          items: { type: string }
     KnowledgeArticleCreateRequest:
       type: object
       required: [title, content]
@@ -8932,6 +9308,19 @@ components:
         title: { type: string, maxLength: 200 }
         content: { type: string }
         category: { type: string, maxLength: 64 }
+        slug: { type: string, maxLength: 128 }
+        pageType: { $ref: '#/components/schemas/KnowledgePageType' }
+        summary: { type: string, maxLength: 300 }
+        aliases:
+          type: array
+          items: { type: string, maxLength: 100 }
+        audiences:
+          type: array
+          items: { $ref: '#/components/schemas/KnowledgeAudienceRule' }
+        confirmOwnerExposure:
+          type: boolean
+          default: false
+          description: audiences 含 OWNER 时必须为 true，否则 409 OWNER_EXPOSURE_CONFIRMATION_REQUIRED；确认创建后写入受众差量审计
     KnowledgeArticleUpdateRequest:
       type: object
       required: [title, content]
@@ -8939,19 +9328,315 @@ components:
         title: { type: string, maxLength: 200 }
         content: { type: string }
         category: { type: string, maxLength: 64 }
+        pageType: { $ref: '#/components/schemas/KnowledgePageType' }
+        summary: { type: string, maxLength: 300 }
+        aliases:
+          type: array
+          items: { type: string, maxLength: 100 }
     KnowledgeArticleResponse:
       type: object
       required: [id, title, content, status, version, createdAt]
       properties:
         id: { type: string, format: uuid }
+        slug: { type: string }
+        pageType: { $ref: '#/components/schemas/KnowledgePageType' }
         title: { type: string }
+        summary: { type: [string, "null"] }
+        aliases:
+          type: array
+          items: { type: string }
         content: { type: string }
         category: { type: string }
         status: { $ref: '#/components/schemas/KnowledgeArticleStatus' }
-        version: { type: string }
+        version: { type: string, description: 乐观锁版本（Lock Version） }
+        publishedVersionId: { type: [string, "null"], format: uuid }
+        workingVersionId: { type: [string, "null"], format: uuid }
+        workingVersionStatus:
+          oneOf:
+            - { $ref: '#/components/schemas/KnowledgeRevisionStatus' }
+            - { type: "null" }
+        audiences:
+          type: array
+          items: { $ref: '#/components/schemas/KnowledgeAudienceRule' }
         publishedAt: { type: [string, "null"], format: date-time }
         publishedBy: { type: [string, "null"] }
         createdAt: { type: string, format: date-time }
+    KnowledgeWorkingRevisionEditRequest:
+      type: object
+      additionalProperties: false
+      required: [title, contentMd]
+      properties:
+        title: { type: string, maxLength: 200 }
+        summary: { type: string, maxLength: 300 }
+        aliases:
+          type: array
+          items: { type: string, maxLength: 100 }
+        category: { type: [string, "null"], maxLength: 64 }
+        contentMd: { type: string }
+        citations:
+          type: array
+          description: 可选整体替换；提供时只允许修改既有引用 quote/locator，未列出的引用删除。
+          items: { $ref: '#/components/schemas/KnowledgeCitationEditRequest' }
+    KnowledgeCitationEditRequest:
+      type: object
+      additionalProperties: false
+      required: [id, quote]
+      properties:
+        id: { type: string, format: uuid }
+        quote: { type: string, maxLength: 2000 }
+        locator: { type: [string, "null"], maxLength: 300 }
+    KnowledgeCitationResponse:
+      type: object
+      required: [id, sourceType, quote, verified, sourceArchived]
+      properties:
+        id: { type: string, format: uuid }
+        sectionId: { type: [string, "null"], format: uuid }
+        sourceType: { type: string, enum: [IMPORT_DOCUMENT, ARTICLE, POLICY_REF, CONVERSATION_REDACTED] }
+        sourceRefText: { type: [string, "null"] }
+        locator: { type: [string, "null"] }
+        quote: { type: string }
+        verified: { type: boolean }
+        sourceArchived: { type: boolean, description: 由 knowledge_source_document.cleanup_status=DELETED 派生 }
+    KnowledgeRevisionResponse:
+      type: object
+      required: [id, articleId, revisionNo, title, contentMd, status, sourceKind, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        articleId: { type: string, format: uuid }
+        revisionNo: { type: integer, format: int32 }
+        title: { type: string }
+        summary: { type: [string, "null"] }
+        aliases:
+          type: array
+          items: { type: string }
+        category: { type: [string, "null"] }
+        contentMd: { type: string }
+        status: { $ref: '#/components/schemas/KnowledgeRevisionStatus' }
+        sourceKind: { type: string, enum: [MANUAL, IMPORT, LLM_DRAFT, ROLLBACK] }
+        citations:
+          type: array
+          items: { $ref: '#/components/schemas/KnowledgeCitationResponse' }
+        piiWarnings:
+          type: array
+          items: { type: string }
+        dynamicFactWarnings:
+          type: array
+          items: { type: string }
+        createdAt: { type: string, format: date-time }
+    KnowledgeRevisionApproveRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        confirmOwnerExposure: { type: boolean, default: false }
+        overrideUnverifiedCitations: { type: boolean, default: false }
+        overrideReason: { type: [string, "null"], maxLength: 500 }
+    KnowledgeAudienceUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [audiences]
+      properties:
+        audiences:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/KnowledgeAudienceRule' }
+        confirmOwnerExposure: { type: boolean, default: false }
+    KnowledgeOutboundSettingsResponse:
+      type: object
+      required: [curationOutboundEnabled, internalWikiOutboundEnabled, version]
+      properties:
+        curationOutboundEnabled: { type: boolean }
+        internalWikiOutboundEnabled: { type: boolean }
+        version: { type: integer, format: int64 }
+        updatedAt: { type: [string, "null"], format: date-time }
+    KnowledgeOutboundSettingsUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [curationOutboundEnabled, internalWikiOutboundEnabled, version]
+      properties:
+        curationOutboundEnabled: { type: boolean }
+        internalWikiOutboundEnabled: { type: boolean }
+        version: { type: integer, format: int64 }
+    KnowledgeCurationSourceResponse:
+      type: object
+      required: [sourceDocumentId, sourceFormat, charCount, createdAt]
+      properties:
+        sourceDocumentId: { type: string, format: uuid }
+        sourceFormat: { type: string, enum: [pdf, docx, text] }
+        charCount: { type: integer, format: int32 }
+        originalExpiresAt: { type: [string, "null"], format: date-time }
+        createdAt: { type: string, format: date-time }
+    KnowledgeCurationJobCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [jobType]
+      properties:
+        jobType: { type: string, enum: [COMPILE_IMPORT, COMPILE_TEXT, ENRICH_LEGACY, GAP_TO_FAQ, REORGANIZE, REFRESH_DIFF] }
+        sourceDocumentId: { type: string, format: uuid }
+        rawText: { type: string, maxLength: 60000 }
+        articleIds:
+          type: array
+          items: { type: string, format: uuid }
+    KnowledgeCurationProposalItem:
+      type: object
+      required: [action, title, status]
+      properties:
+        action: { type: string, enum: [CREATE_PAGE, UPDATE_PAGE] }
+        articleId: { type: [string, "null"], format: uuid }
+        revisionId: { type: [string, "null"], format: uuid }
+        title: { type: string }
+        status: { type: string, enum: [IN_REVIEW, CONFLICT_SKIPPED] }
+        unverifiedCitationCount: { type: integer, format: int32 }
+        warningCount: { type: integer, format: int32 }
+        conflictReason: { type: [string, "null"], description: CONFLICT_SKIPPED 的内部原因（如 ACTIVE_WORKING_REVISION/SLUG_CONFLICT） }
+        suggestedAudience: { type: [string, "null"], enum: [OWNER, STAFF, null], description: 提案建议受众；落库仍默认 STAFF，向 OWNER 开放须批准时经 I9 显式确认 }
+    KnowledgeCurationJobResponse:
+      type: object
+      required: [jobId, jobType, status, createdAt]
+      properties:
+        jobId: { type: string, format: uuid }
+        jobType: { type: string, enum: [COMPILE_IMPORT, COMPILE_TEXT, ENRICH_LEGACY, GAP_TO_FAQ, REORGANIZE, REFRESH_DIFF] }
+        status: { type: string, enum: [QUEUED, RUNNING, SUCCEEDED, FAILED] }
+        errorCode:
+          type: [string, "null"]
+          description: >-
+            失败时稳定错误码：EXTERNAL_SEND_DISABLED / FORBIDDEN / CURATION_MODEL_UNAVAILABLE /
+            INVALID_MODEL_OUTPUT / CURATION_SOURCE_UNAVAILABLE / CURATION_LEASE_EXPIRED /
+            CURATION_LEASE_LOST / CURATION_OUTPUT_LIMIT_EXCEEDED / CURATION_TARGET_NOT_FOUND /
+            CURATION_AUTH_FAILED / CURATION_REQUEST_INVALID / CURATION_FAILED
+        proposals:
+          type: array
+          items: { $ref: '#/components/schemas/KnowledgeCurationProposalItem' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: [string, "null"], format: date-time }
+    WikiIndexRequest:
+      type: object
+      additionalProperties: false
+      required: [mode]
+      properties:
+        mode: { type: string, enum: [FLAT, CATEGORIES, CATEGORY_PAGES] }
+        category: { type: [string, "null"], maxLength: 64 }
+    WikiIndexPageItem:
+      type: object
+      required: [pageId, title, pageType, summary, aliases, headings]
+      properties:
+        pageId: { type: string, format: uuid }
+        title: { type: string }
+        pageType:
+          anyOf:
+            - $ref: '#/components/schemas/KnowledgePageType'
+            - type: 'null'
+          description: 存量页可能未标注类型；null 表示未分类页面类型，不影响受众与发布态。
+        category: { type: [string, "null"] }
+        summary: { type: string }
+        aliases:
+          type: array
+          items: { type: string }
+        headings:
+          type: array
+          items: { type: string }
+        supersededByPageId: { type: [string, "null"], format: uuid }
+    WikiIndexCategoryItem:
+      type: object
+      required: [category, pageCount, sampleTitles]
+      properties:
+        category: { type: string }
+        pageCount: { type: integer, format: int32 }
+        sampleTitles:
+          type: array
+          items: { type: string }
+    WikiIndexResponse:
+      type: object
+      required: [mode, totalPages]
+      properties:
+        mode: { type: string, enum: [FLAT, CATEGORIES_REQUIRED, CATEGORY_PAGES] }
+        totalPages: { type: integer, format: int32 }
+        pages:
+          type: array
+          items: { $ref: '#/components/schemas/WikiIndexPageItem' }
+        categories:
+          type: array
+          items: { $ref: '#/components/schemas/WikiIndexCategoryItem' }
+    WikiReadPagesRequest:
+      type: object
+      additionalProperties: false
+      required: [pageIds]
+      properties:
+        pageIds:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items: { type: string, format: uuid }
+    WikiSectionItem:
+      type: object
+      required: [sectionId, versionId, articleId, anchor, headingPath, content]
+      properties:
+        sectionId: { type: string, format: uuid }
+        versionId: { type: string, format: uuid }
+        articleId: { type: string, format: uuid }
+        anchor: { type: string }
+        heading: { type: [string, "null"] }
+        headingPath:
+          type: array
+          items: { type: string }
+        content: { type: string }
+    WikiLinkedHint:
+      type: object
+      required: [relation, targetPageId, targetTitle, summary]
+      properties:
+        relation: { type: string, enum: [SUPERSEDES, PREREQUISITE] }
+        targetPageId: { type: string, format: uuid }
+        targetTitle: { type: string }
+        summary: { type: string, maxLength: 300 }
+    WikiReadPageItem:
+      type: object
+      required: [pageId, versionId, title, sections]
+      properties:
+        pageId: { type: string, format: uuid }
+        versionId: { type: string, format: uuid }
+        title: { type: string }
+        category: { type: [string, "null"] }
+        sections:
+          type: array
+          items: { $ref: '#/components/schemas/WikiSectionItem' }
+        linkedHints:
+          type: array
+          items: { $ref: '#/components/schemas/WikiLinkedHint' }
+    WikiReadPagesResponse:
+      type: object
+      required: [pages, truncated]
+      properties:
+        pages:
+          type: array
+          items: { $ref: '#/components/schemas/WikiReadPageItem' }
+        truncated: { type: boolean }
+    KnowledgeCurateChunkRequest:
+      type: object
+      additionalProperties: false
+      required: [jobId, jobType, chunkIndex, totalChunks, chunkText, wikiIndex]
+      properties:
+        jobId: { type: string, format: uuid }
+        jobType: { type: string, enum: [COMPILE_IMPORT, COMPILE_TEXT, ENRICH_LEGACY, GAP_TO_FAQ, REORGANIZE, REFRESH_DIFF] }
+        chunkIndex: { type: integer, format: int32, minimum: 0 }
+        totalChunks: { type: integer, format: int32, minimum: 1 }
+        chunkText: { type: string, maxLength: 12000 }
+        wikiIndex:
+          type: array
+          items: { $ref: '#/components/schemas/WikiIndexPageItem' }
+        existingJobSlugs:
+          type: array
+          items: { type: string }
+    KnowledgeCurateChunkResponse:
+      type: object
+      required: [schemaVersion, modelId, promptVersion, proposals]
+      properties:
+        schemaVersion: { type: string, enum: [knowledge-wiki-draft-v1] }
+        modelId: { type: string }
+        promptVersion: { type: string }
+        proposals:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
     KnowledgeArticlePage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
@@ -11144,26 +11829,6 @@ components:
         paidAmount: { $ref: '#/components/schemas/Money' }
         dueDate: { type: string, format: date-time }
         status: { $ref: '#/components/schemas/BillStatus' }
-    KnowledgeSearchRequest:
-      type: object
-      required: [query]
-      properties:
-        query: { type: string, minLength: 1, maxLength: 500 }
-        limit: { type: integer, minimum: 1, maximum: 10, default: 5 }
-    KnowledgeSearchResponse:
-      type: object
-      required: [items]
-      properties:
-        items:
-          type: array
-          items:
-            type: object
-            required: [articleId, title, snippet]
-            properties:
-              articleId: { type: string, format: uuid }
-              title: { type: string }
-              snippet: { type: string }
-              score: { type: number }
     AgentReplyRequest:
       type: object
       required: [conversationId, content, kind]
@@ -11187,10 +11852,17 @@ components:
       type: object
       additionalProperties: false
       required: [reference]
+      description: 知识/业务引用来源；P018 扩展 versionId/sectionId/anchor/headingPath 供管理端与审计追溯，所有业主端响应必须裁剪内部 versionId 与 sectionId。
       properties:
         reference: { type: string, minLength: 1, maxLength: 200 }
         title: { type: string, maxLength: 200 }
         snippet: { type: string, maxLength: 1000 }
+        versionId: { type: [string, "null"], format: uuid }
+        sectionId: { type: [string, "null"], format: uuid }
+        anchor: { type: [string, "null"], maxLength: 160 }
+        headingPath:
+          type: [array, "null"]
+          items: { type: string, maxLength: 120 }
     AgentWorkOrderCreateRequest:
       type: object
       required: [unitId, description, contactPhone]
@@ -11320,6 +11992,10 @@ components:
         attachmentIds:
           type: array
           items: { type: string, format: uuid }
+        knowledgeGapReason:
+          type: [string, "null"]
+          enum: [NO_MATCH, INSUFFICIENT, null]
+          description: P018 仅 CUSTOMER_SERVICE 因无命中或依据不足转人工时传入，由 Java 在 ToolPipeline 幂等事务内脱敏写入 knowledge_gap_occurrence 与 knowledge_gap。
     ToolOutcome:
       type: string
       enum: [EXECUTED, PENDING_APPROVAL, WORK_ITEM_CREATED, REJECTED, NEEDS_HUMAN, FAILED]
@@ -11792,3 +12468,24 @@ x-revisions:
   - 版本: 1.1.89
     日期: 2026-11-25
     内容: 增加财务账单、欠费、收费标准与运营看板、制度检索五个内部只读工具端点；目录 v6。
+  - 版本: 1.1.90
+    日期: 2026-11-26
+    内容: P018 Phase 0 契约传播——新增管理端修订版微调/丢弃/审核发布、受众配置、外发安全开关、待编译来源上传与异步策展作业契约；新增内部 wiki-index、wiki-read-pages、curate-chunk，扩展 AgentReplySource 与 create-work-item(knowledgeGapReason)，标注旧 knowledge-search 废弃下线并同步 ROLE-002/003 读权限收紧。
+  - 版本: 1.1.92
+    日期: 2026-11-26
+    内容: P018 Phase 1 Ticket 02 契约收口——下线旧 /internal/agent-tools/knowledge-search（ToolWhitelist 与控制器同步移除，消除跨受众旁路）；Wiki 目录 pageType 允许为空以兼容未标注类型的存量已发布页。
+  - 版本: 1.1.93
+    日期: 2026-11-26
+    内容: P018 Phase 1 Ticket 04 契约对齐——curate-chunk 补 401/403/422/502/503 错误响应与统一安全错误体，与模型输出不合规即报错的实现一致。
+  - 版本: 1.1.94
+    日期: 2026-11-26
+    内容: P018 Phase 1 Ticket 05——策展作业逐页提案补 conflictReason/suggestedAudience；待审修订版微调支持可选 citations 整体替换（修正或删除未落地引用）。
+  - 版本: 1.1.95
+    日期: 2026-11-27
+    内容: P018 Phase 1 Ticket 06——新增只读 getKnowledgeWorkingRevision（仅 ROLE-001），供管理端逐页审核展示引用核验与 PII/动态事实告警详情。
+  - 版本: 1.1.96
+    日期: 2026-11-27
+    内容: P018 Phase 1 Ticket 06——listKnowledgeArticles 新增 revisionStatus（DRAFT/IN_REVIEW/PUBLISHED）筛选，与修订版状态标签同语义。
+  - 版本: 1.1.97
+    日期: 2026-11-27
+    内容: P018 Phase 1 Ticket 07 收口——createKnowledgeArticle 补 confirmOwnerExposure（含 OWNER 受众时必须二次确认），对齐 I9 与受众更新接口。

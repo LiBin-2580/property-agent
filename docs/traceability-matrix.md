@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.72
+version: 1.1.74
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-11-24
+last_updated: 2026-11-26
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -76,7 +76,7 @@ related_documents:
 | FR-CS-002 | BR-001、BR-002 | PAGE-OWN-003、PAGE-CS-001、FLOW-003 | ENTITY-CS-001、ENTITY-CS-002、STATE-CS-001 | createOwnerConversation、createOwnerMessage、createStaffMessage、listOwnerConversations、listConversations、getConversation | 不适用（补录为人工） | AC-005、AC-006 | TEST-CS-001 | Ready |
 | FR-CS-003 | BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-CS-003、ENTITY-CS-001 | agentQueryContext、agentReplyMessage | AGENT-001（意图识别）；query-context、reply-message | AC-006 | TEST-AGENT-001 | Ready |
 | FR-CS-004 | BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-CS-002、ENTITY-CS-003 | agentReplyMessage | AGENT-001（追问）；reply-message | AC-006 | TEST-AGENT-001 | Ready |
-| FR-CS-005 | BR-008、BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-KB-001、ENTITY-CS-002 | agentKnowledgeSearch、agentReplyMessage | AGENT-001（回答）；knowledge-search、reply-message | AC-007 | TEST-AGENT-002、KnowledgeSearchServiceImplTest、KnowledgeArticleIntegrationTest | Ready |
+| FR-CS-005 | BR-008、BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-KB-001、ENTITY-CS-002 | agentReadWikiIndex、agentReadWikiPages、agentReplyMessage | AGENT-001（回答）；wiki-index、wiki-read-pages、reply-message | AC-007 | TEST-AGENT-002、KnowledgeWikiToolIntegrationTest、KnowledgeSearchServiceImplTest、KnowledgeArticleIntegrationTest | Ready |
 | FR-CS-006 | BR-001、BR-002 | PAGE-CS-002 | ENTITY-BILL-002、ENTITY-WO-001 | agentQueryContext、getCustomerServiceBillSummary | AGENT-001（业务查询）；query-context | AC-031 | TEST-SEC-010 | Ready |
 | FR-CS-007 | BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-OPS-001、STATE-CS-001 | agentCreateWorkItem | AGENT-001（转人工）；create-work-item | AC-007 | TEST-AGENT-002、AgentToolE2EIntegrationTest、conversation-escalation-banner.spec.ts | Ready |
 | FR-CS-008 | BR-009、INV-006 | PAGE-CS-002、FLOW-003 | ENTITY-AGT-002、STATE-CS-001 | takeoverConversation、releaseConversation | AGENT-001（接管期间只读建议） | AC-008 | TEST-CS-001、TEST-SM-003、AgentControlIntegrationTest | Ready |
@@ -368,6 +368,8 @@ T04.1 三期沿用 FR-AGT-011 和 AGENT-005。`renameStaffFinanceChatConversatio
 - 2026-11-24：v1.1.70，P017-T06 新增 FR-AGT-013/AC-062 映射到 ops.audit_exception.query、内部端点与测试。
 - 2026-11-25：v1.1.71，P017-T08 新增 FR-AGT-014/AC-063 映射到工单/会话只读工具、V48 `loop_roles` 并集与测试。
 - 2026-11-25：v1.1.72，P017-T09/T10 新增 FR-AGT-015/016、AC-064/065 映射到财务明细、看板与制度检索只读工具及测试。
+- 2026-11-26：v1.1.73，P018 Phase 0 传播——新增 `FR-KB-001`～`004`、`AC-066`～`068` 到 `PAGE-KB-001`、`ENTITY-KB-001`～`010`、`STATE-KB-001`、OpenAPI v1.1.90、`ADR-024/025` 与 `TEST-KB-004/005`/`TEST-AGENT-002` 的完整追踪映射（Coding Ready，待 Phase 1 实施授权）。
+- 2026-11-26：v1.1.74，P018 Phase 1 Ticket 03 实施——`FR-CS-005` 主表 API/Agent 列由 `agentKnowledgeSearch`/`knowledge-search` 更新为 `agentReadWikiIndex`/`agentReadWikiPages`/`wiki-index`/`wiki-read-pages`，测试列补 `KnowledgeWikiToolIntegrationTest`（`TEST-AGENT-002` 口径不变）。
 
 ## P016 B05 14.b 增量追踪（2026-10-13）
 
@@ -405,3 +407,10 @@ FR-COL-004（14.f）、AC-060 → PAGE-COL-001 14.f → customerservice 新增 C
 ## P016 B05 16.d 增量追踪（2026-11-15）
 
 FR-BILL-017、AC-059 → PAGE-BILL-001 16.d → 新增 ENTITY-BILL-006/007（V37 charge_standard_adjustment + charge_standard_history）与 STATE-BILL-ADJ-001 → createChargeStandardAdjustment/listChargeStandardAdjustments/getChargeStandardAdjustment/getChargeStandardHistory + 复用 STATE-APR-001（CHARGE_STANDARD_ADJUSTMENT 审批，requires_role003） → TEST-BILL-16D、TEST-WEB-16D。发起仅ROLE-003、审批仅ROLE-003（24h过期）；同价/过期日期/停用标准/重复PENDING拒绝；批准原子生效（旧行收口、新行继承、history追加、CHARGE_STANDARD_ADJUSTED审计）；拒绝/过期零变化；不做回滚（反向=再申请）；历史账单不回算（账单生成按生效区间匹配既有语义）。状态以P016 Roadmap Phase 8为准。
+
+## P018 LLM Wiki 增量追踪（2026-11-26，Phase 0 Coding Ready）
+
+- `FR-KB-001`、`FR-CS-001`（升级）、`AC-048`（权限收紧）、`AC-066` → `PAGE-KB-001` → `ENTITY-KB-001/004/005/006/007`、`STATE-KB-001`（I1～I9）→ `listKnowledgeArticles`/`getKnowledgeArticle`/`updateKnowledgeArticle`/`publishKnowledgeArticle`/`disableKnowledgeArticle`/`editKnowledgeReviewRevision`/`discardKnowledgeWorkingRevision`/`approveKnowledgeWorkingRevision`/`updateKnowledgeArticleAudiences`（OpenAPI v1.1.90）→ `TEST-KB-002`、`TEST-KB-004`、`TEST-SM-002`（`ADR-025`）。
+- `FR-KB-002`、`AC-049`（1:N 演进）、`AC-067` → `PAGE-KB-001` → `ENTITY-KB-002/003/008/009`（V30 单一清理归口、`knowledge_outbound_setting`）→ `importKnowledgeDocument`/`uploadKnowledgeCurationSource`/`getKnowledgeOutboundSettings`/`updateKnowledgeOutboundSettings`/`createKnowledgeCurationJob`/`getKnowledgeCurationJob`/`curateKnowledgeChunk`（OpenAPI v1.1.90）→ `TEST-KB-003`、`TEST-KB-005`（`ADR-025`）。
+- `FR-KB-003`、`FR-CS-005`（升级）、`AC-007`、`AC-068` → `PAGE-CS-002`、`FLOW-003` → `ENTITY-KB-001/004/005/007/010`、`AGENT-001` 两步式 LLM Wiki 导航与 3 层防幻觉门禁 → `agentReadWikiIndex`/`agentReadWikiPages`/`agentReplyMessage`（TOCTOU 409 + 强类型 `AgentReplySource` 业主裁剪）/`agentCreateWorkItem(knowledgeGapReason)`（OpenAPI v1.1.90，下线旧 `agentKnowledgeSearch`）→ `TEST-AGENT-002`（`ADR-024`）。
+- `FR-KB-004` → Phase 3 员工助手（复用 `kb.article.search`）与维修/追缴（2～3 秒软超时静默降级、严守 L2/L3 边界），实施状态以 [P018 Spec](plans/active/P018-llm-wiki-knowledge-spec.md) 为准；Phase 0 已达 Coding Ready，待负责人明确 Phase 1 实施授权。

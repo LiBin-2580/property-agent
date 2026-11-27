@@ -144,6 +144,14 @@ class RunQuotaTracker:
         """标记 Run 开始。"""
         self._start_time = time.monotonic()
 
+    @property
+    def model_calls(self) -> int:
+        return self._model_calls
+
+    @property
+    def input_tokens_used(self) -> int:
+        return self._input_tokens_used
+
     def check_before_call(self) -> ModelGatewayErrorResponse | None:
         """模型调用前检查配额，超限返回错误。"""
         if self._model_calls >= self.quota.model_call_limit:

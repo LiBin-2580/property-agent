@@ -6,6 +6,7 @@ import com.propertyagent.server.customerservice.api.MessageSentEvent;
 import com.propertyagent.server.customerservice.domain.Conversation;
 import com.propertyagent.server.customerservice.domain.IdempotencyRecord;
 import com.propertyagent.server.customerservice.domain.Message;
+import com.propertyagent.server.customerservice.dto.ConversationResponseAssembler;
 import com.propertyagent.server.customerservice.dto.MessageResponse;
 import com.propertyagent.server.customerservice.repository.ConversationRepository;
 import com.propertyagent.server.customerservice.repository.IdempotencyRepository;
@@ -26,7 +27,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -158,17 +159,28 @@ public class MessageSendService implements AgentMessageService {
                                List<String> followUpQuestions,
                                List<AgentMessageService.AgentReplySource> sourceRefs,
                                String idempotencyKey) {
-        // 转换 API DTO → 内部 DTO
+        // 转换 API DTO → 内部投影 DTO（引用追溯字段全量保留，读取时按端裁剪）
         List<MessageResponse.AgentReplySource> sources = null;
         if (sourceRefs != null) {
             sources = sourceRefs.stream()
-                    .map(s -> new MessageResponse.AgentReplySource(s.reference(), s.title(), s.snippet()))
+                    .map(s -> new MessageResponse.AgentReplySource(
+                            s.reference(), s.title(), s.snippet(),
+                            s.versionId(), s.sectionId(), s.anchor(), s.headingPath()))
                     .toList();
         }
 
         SendResult result = sendAgentReplyInternal(tenantId, conversationId, content, kind,
                 followUpQuestions, sources, idempotencyKey);
         return result.response().id();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<String> findOwnerMessageContent(UUID tenantId, UUID communityId,
+                                                             UUID conversationId, UUID messageId) {
+        return messageRepository.findByIdInConversation(tenantId, communityId, conversationId, messageId)
+                .filter(message -> Message.SENDER_OWNER.equals(message.getSenderType()))
+                .map(Message::getContent);
     }
 
     /**
@@ -407,46 +419,8 @@ public class MessageSendService implements AgentMessageService {
     }
 
     private static MessageResponse toResponse(Message message) {
-        return new MessageResponse(message.getId(), message.getConversationId(),
-                message.getSenderType(), message.getSenderName(), message.getChannel(),
-                message.getContent(), List.of(), List.of(), message.getCreatedAt(),
-                message.getReplyKind(),
-                parseFollowUpQuestions(message.getFollowUpQuestions()),
-                parseSources(message.getSources()));
-    }
-
-    @SuppressWarnings("unchecked")
-    private static List<String> parseFollowUpQuestions(String json) {
-        if (json == null || json.isBlank()) {
-            return null;
-        }
-        try {
-            return new ObjectMapper().readValue(json, List.class);
-        } catch (Exception ex) {
-            return null;
-        }
-    }
-
-    @SuppressWarnings("unchecked")
-    private static List<MessageResponse.AgentReplySource> parseSources(String json) {
-        if (json == null || json.isBlank()) {
-            return null;
-        }
-        try {
-            List<Object> raw = new ObjectMapper().readValue(json, List.class);
-            return raw.stream()
-                    .filter(item -> item instanceof Map)
-                    .map(item -> {
-                        Map<String, Object> m = (Map<String, Object>) item;
-                        return new MessageResponse.AgentReplySource(
-                                m.get("reference") != null ? m.get("reference").toString() : null,
-                                m.get("title") != null ? m.get("title").toString() : null,
-                                m.get("snippet") != null ? m.get("snippet").toString() : null);
-                    })
-                    .toList();
-        } catch (Exception ex) {
-            return null;
-        }
+        // 唯一解析实现（P018 §5.2）：写入回执与管理端读取共用 staff 投影。
+        return ConversationResponseAssembler.staffMessage(message);
     }
 
     private String toJson(MessageResponse response) {

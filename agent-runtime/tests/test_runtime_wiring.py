@@ -11,10 +11,13 @@ from tool_client.registry import ToolRegistry
 def test_core_tools_target_the_java_agent_tool_controller() -> None:
     registry = ToolRegistry()
 
-    for name in ("query-context", "knowledge-search", "reply-message", "create-work-item"):
+    for name in (
+        "query-context", "wiki-index", "wiki-read-pages", "reply-message", "create-work-item",
+    ):
         spec = registry.get(name)
         assert spec is not None
         assert spec.endpoint.startswith("/internal/agent-tools/")
+    assert registry.get("knowledge-search") is None
 
 
 def test_checkpoint_manager_retains_and_closes_connection_context(monkeypatch) -> None:

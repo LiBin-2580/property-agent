@@ -2,6 +2,7 @@ package com.propertyagent.server.customerservice.controller;
 
 import com.propertyagent.server.customerservice.application.MessageSendService;
 import com.propertyagent.server.customerservice.application.OwnerConversationApplicationService;
+import com.propertyagent.server.customerservice.dto.ConversationResponseAssembler;
 import com.propertyagent.server.customerservice.dto.OwnerConversationCreateRequest;
 import com.propertyagent.server.customerservice.dto.OwnerConversationPage;
 import com.propertyagent.server.customerservice.dto.OwnerConversationResponse;
@@ -68,11 +69,14 @@ public class OwnerConversationController {
                        @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 64) String idempotencyKey) {
         MessageSendService.SendResult result =
                 applicationService.createOwnerMessage(conversationId, request, idempotencyKey);
+        // 业主端响应一律经 owner 投影裁剪内部 versionId/sectionId（P018 §5.2）。
+        com.propertyagent.server.customerservice.dto.MessageResponse response =
+                ConversationResponseAssembler.ownerMessage(result.response());
         if (result.replayed()) {
             return ResponseEntity.ok()
                     .header("Idempotency-Replayed", "true")
-                    .body(result.response());
+                    .body(response);
         }
-        return ResponseEntity.status(HttpStatus.CREATED).body(result.response());
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 }

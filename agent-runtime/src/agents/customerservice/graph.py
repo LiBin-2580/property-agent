@@ -1,6 +1,8 @@
 """客服 Agent Subgraph 图定义。
 
 P006-M4-4b 步骤 2：构建客服 Subgraph，按 Spec §6.1 节点顺序组装。
+P018：咨询分支升级为受控两步式 LLM Wiki 导航，`reply_message` 之后按
+发送结果条件路由（TOCTOU 409 转人工，接管/暂停不重复建单）。
 """
 
 from __future__ import annotations
@@ -11,20 +13,19 @@ from langgraph.graph import END, StateGraph
 
 from agents.customerservice.nodes import (
     classify_intent,
-    compose_answer,
     compose_clarify,
     create_work_item,
     create_work_order_from_conversation,
     finalize,
     handoff_collection,
-    knowledge_search,
     normalize_input,
     query_context,
     reply_message,
     validate_decision_node,
 )
-from agents.customerservice.routing import route_action
+from agents.customerservice.routing import route_action, route_after_reply_message
 from agents.customerservice.state import CustomerServiceState
+from agents.customerservice.wiki import compose_answer, wiki_navigate
 from model_gateway.client import StructuredGateway
 from tool_client.tools import ToolExecutor
 
@@ -51,11 +52,11 @@ def build_customer_service_graph(
     async def _classify_intent(state: CustomerServiceState) -> dict[str, object]:
         return await classify_intent(state, model_gateway)
 
-    async def _knowledge_search(state: CustomerServiceState) -> dict[str, object]:
-        return await knowledge_search(state, tool_executor)
+    async def _wiki_navigate(state: CustomerServiceState) -> dict[str, object]:
+        return await wiki_navigate(state, model_gateway, tool_executor)
 
     async def _compose_answer(state: CustomerServiceState) -> dict[str, object]:
-        return await compose_answer(state, model_gateway)
+        return await compose_answer(state, model_gateway, tool_executor)
 
     async def _reply_message(state: CustomerServiceState) -> dict[str, object]:
         return await reply_message(state, tool_executor)
@@ -72,7 +73,7 @@ def build_customer_service_graph(
     graph.add_node("query_context", _query_context)
     graph.add_node("classify_intent", _classify_intent)
     graph.add_node("validate_decision", validate_decision_node)
-    graph.add_node("knowledge_search", _knowledge_search)
+    graph.add_node("wiki_navigate", _wiki_navigate)
     graph.add_node("compose_answer", _compose_answer)
     graph.add_node("compose_clarify", compose_clarify)
     graph.add_node("reply_message", _reply_message)
@@ -107,7 +108,7 @@ def build_customer_service_graph(
         "validate_decision",
         route_action,
         {
-            "knowledge_search": "knowledge_search",
+            "wiki_navigate": "wiki_navigate",
             "compose_clarify": "compose_clarify",
             "create_work_item": "create_work_item",
             "create_work_order": "create_work_order",
@@ -129,16 +130,22 @@ def build_customer_service_graph(
         },
     )
 
-    # 知识为空/失败时必须转人工，不得进入回答模型或发送伪来源。
+    # Step 1 目录无命中/超时/非法 pageId 时带缺口原因转人工；
+    # 命中后 Step 2 在同一节点内读取真实章节并作答（章节正文不进入 State）。
     graph.add_conditional_edges(
-        "knowledge_search",
-        lambda state: "compose_answer" if state.get("knowledge_results") else "create_work_item",
+        "wiki_navigate",
+        lambda state: (
+            "compose_answer"
+            if state.get("wiki_candidate_page_ids")
+            else "create_work_item"
+        ),
         {
             "compose_answer": "compose_answer",
             "create_work_item": "create_work_item",
         },
     )
 
+    # 依据不足或引用非法时空回复内容，直接转人工。
     graph.add_conditional_edges(
         "compose_answer",
         lambda state: "reply_message" if state.get("reply_content") else "create_work_item",
@@ -151,8 +158,15 @@ def build_customer_service_graph(
     # 固定边：compose_clarify → reply_message
     graph.add_edge("compose_clarify", "reply_message")
 
-    # 固定边：reply_message → finalize
-    graph.add_edge("reply_message", "finalize")
+    # P018 条件边：发送成功/接管暂停进 finalize；TOCTOU 409 等拒绝转人工。
+    graph.add_conditional_edges(
+        "reply_message",
+        route_after_reply_message,
+        {
+            "finalize": "finalize",
+            "create_work_item": "create_work_item",
+        },
+    )
 
     # 固定边：create_work_item → finalize
     graph.add_edge("create_work_item", "finalize")

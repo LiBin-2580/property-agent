@@ -3,6 +3,9 @@ import {
   listKnowledgeArticles,
   type KnowledgeArticleResponse,
   type KnowledgeArticleStatus,
+  type KnowledgeAudienceType,
+  type KnowledgePageType,
+  type KnowledgeRevisionStatus,
   type ListKnowledgeArticlesData,
 } from '@property-agent/api-client'
 
@@ -14,6 +17,9 @@ import {
  * 清空筛选回第一页、翻页保留条件、请求序号迟到保护、loading/empty/error/retry 分离、
  * 重试保留输入且不持久化（keyword 仅组件内存，不进 URL/router/localStorage）。
  *
+ * P018 Ticket 06 扩展：受众（OWNER/STAFF/REPAIR/COLLECTION）与页面类型筛选，
+ * 与服务端队列同语义（省略即不筛选，枚举外值由服务端拒绝）。
+ *
  * 11.b Review 缺陷修复：
  * - DEFECT-01：新请求开始即清空旧结果，失败不回退旧列表/统计（listState 四态互斥）。
  * - DEFECT-02：null/空分类归并“未分类”占位且不可点击；真实字符串“未分类”独立计数可点击。
@@ -23,6 +29,9 @@ export interface KnowledgeListQuery {
   keyword: string
   category: string
   status: KnowledgeArticleStatus | ''
+  audience: KnowledgeAudienceType | ''
+  pageType: KnowledgePageType | ''
+  revisionStatus: KnowledgeRevisionStatus | ''
   offset: number
   limit: number
 }
@@ -49,6 +58,9 @@ export function useKnowledgeSearch(api: KnowledgeSearchApi = { listKnowledgeArti
     keyword: '',
     category: '',
     status: '',
+    audience: '',
+    pageType: '',
+    revisionStatus: '',
     offset: 0,
     limit: 20,
   })
@@ -108,6 +120,15 @@ export function useKnowledgeSearch(api: KnowledgeSearchApi = { listKnowledgeArti
     if (query.status) {
       requestQuery.status = query.status
     }
+    if (query.audience) {
+      requestQuery.audience = query.audience
+    }
+    if (query.pageType) {
+      requestQuery.pageType = query.pageType
+    }
+    if (query.revisionStatus) {
+      requestQuery.revisionStatus = query.revisionStatus
+    }
     return requestQuery
   }
 
@@ -151,11 +172,14 @@ export function useKnowledgeSearch(api: KnowledgeSearchApi = { listKnowledgeArti
     load()
   }
 
-  /** 清空全部筛选：省略 keyword/category/status 参数并回第一页。 */
+  /** 清空全部筛选：省略 keyword/category/status/audience/pageType 参数并回第一页。 */
   function clearFilters() {
     query.keyword = ''
     query.category = ''
     query.status = ''
+    query.audience = ''
+    query.pageType = ''
+    query.revisionStatus = ''
     page.value = 1
     load()
   }

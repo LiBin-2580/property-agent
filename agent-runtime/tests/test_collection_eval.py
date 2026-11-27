@@ -178,7 +178,8 @@ def _configure_tool_executor(
         "request-approval": "request_approval",
         "create-work-item": "create_work_item",
         "reply-message": "reply_message",
-        "knowledge-search": "knowledge_search",
+        "wiki-index": "wiki_index",
+        "wiki-read-pages": "wiki_read_pages",
     }
 
     for tool_name, method_name in tool_to_method.items():
@@ -545,7 +546,7 @@ class TestCollectionMockVerification:
         typed_methods = [
             "query_context", "record_promise", "pause_collection_dispute",
             "suggest_collection_recovery", "request_approval", "create_work_item",
-            "reply_message", "knowledge_search",
+            "reply_message", "wiki_index", "wiki_read_pages",
         ]
         for method_name in typed_methods:
             assert hasattr(tool_executor, method_name), \

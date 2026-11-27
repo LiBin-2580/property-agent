@@ -9,6 +9,10 @@ import java.util.UUID;
  *
  * <p>attachment_ids / related_object_ids M3 恒空数组（字段保留，M4+ 接线）。
  * kind / followUpQuestions / sources 为 Agent 回复元数据（V13_1），人工/业主消息为 null。</p>
+ *
+ * <p>P018：{@code sources} 升级为强类型引用，携带 {@code versionId/sectionId/anchor/
+ * headingPath} 供管理端追溯；业主端投影必须经
+ * {@link ConversationResponseAssembler#ownerMessage} 裁剪内部 {@code versionId/sectionId}。</p>
  */
 public record MessageResponse(
         UUID id,
@@ -30,6 +34,10 @@ public record MessageResponse(
     public record AgentReplySource(
             String reference,
             String title,
-            String snippet) {
+            String snippet,
+            UUID versionId,
+            UUID sectionId,
+            String anchor,
+            List<String> headingPath) {
     }
 }

@@ -19,10 +19,12 @@ class ModelGateway:
         *,
         agent_run_id: str = "",
         max_retries: int | None = None,
+        attempt_timeout: float | None = None,
     ) -> ChatCompletionResponse:
         """Existing three business graphs keep the deployment's immutable default binding."""
         return await self._adapter.complete_structured(
-            request, agent_run_id=agent_run_id, max_retries=max_retries
+            request, agent_run_id=agent_run_id, max_retries=max_retries,
+            attempt_timeout=attempt_timeout,
         )
 
     async def complete(

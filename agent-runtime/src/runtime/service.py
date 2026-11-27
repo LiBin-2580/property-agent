@@ -21,6 +21,8 @@ import psycopg
 from checkpoints.runtime_state import RunMetadata
 from checkpoints.saver import CheckpointManager
 from model_gateway.client import StructuredGateway
+from model_gateway.policy import RunQuotaTracker
+from model_gateway.quota import QuotaEnforcingGateway, run_quota_for
 from model_gateway.schemas import RunQuota
 from runtime.models import (
     AgentRunCreateRequest,
@@ -387,6 +389,7 @@ class RuntimeService:
         """异步执行 Agent Run。
 
         Spec §8.1：submit 返回 202 后后台执行，异常必须回写稳定状态。
+        P018：每次 Run 实例化 `RunQuotaTracker` 并接入模型网关，超限在调用前 fail closed。
         """
         from orchestrator.graph import build_orchestrator_graph
 
@@ -409,7 +412,10 @@ class RuntimeService:
                 record.status = AgentRunState.FAILED
                 return
 
-            graph = build_orchestrator_graph(self._model_gateway, self._tool_executor)
+            quota_tracker = RunQuotaTracker(quota=run_quota_for(request.agentType.value))
+            quota_tracker.start()
+            gateway = QuotaEnforcingGateway(self._model_gateway, quota_tracker)
+            graph = build_orchestrator_graph(gateway, self._tool_executor)
             compiled_graph = graph.compile()
 
             # 构造初始状态
