@@ -152,6 +152,10 @@ public class KnowledgeCurationWorker {
         for (KnowledgeWikiService.WikiIndexPage page : wikiPages) {
             wikiPageIds.add(page.pageId());
         }
+        UUID forcedTargetArticleId = extractTargetArticleId(job);
+        if (forcedTargetArticleId != null) {
+            wikiPageIds.add(forcedTargetArticleId);
+        }
         List<KnowledgeCurationRuntimeClient.WikiIndexPagePayload> indexPayload =
                 wikiPages.stream().map(KnowledgeCurationWorker::payload).toList();
 
@@ -194,15 +198,18 @@ public class KnowledgeCurationWorker {
             Map<String, UUID> articleBySlug = new HashMap<>();
             Set<String> persistedSlugs = new HashSet<>();
             Set<String> seenSlugs = new HashSet<>();
+            int maxPages = "GAP_TO_FAQ".equals(job.jobType()) ? 1 : MAX_PAGES;
+            UUID forcedTargetArticleId = extractTargetArticleId(job);
             int sectionCount = 0;
             int persistedPages = 0;
-            for (KnowledgeCurationDraft.Proposal proposal : proposals) {
+            for (KnowledgeCurationDraft.Proposal rawProposal : proposals) {
+                KnowledgeCurationDraft.Proposal proposal = normalizeForJob(job, rawProposal, forcedTargetArticleId);
                 if (!seenSlugs.add(proposal.slug())) {
                     warnings.add("DUPLICATE_SLUG");
                     items.add(conflictItem(proposal, null, "DUPLICATE_SLUG"));
                     continue;
                 }
-                if (persistedPages >= MAX_PAGES) {
+                if (persistedPages >= maxPages) {
                     warnings.add("OUTPUT_PAGE_LIMIT_TRUNCATED");
                     break;
                 }
@@ -311,11 +318,15 @@ public class KnowledgeCurationWorker {
                 job.createdBy(), now, now));
         revisions.insertSections(scope.tenantId(), scope.communityId(), versionId, split.sections());
 
+        String sourceLabel = switch (job.sourceType() == null ? "" : job.sourceType()) {
+            case "ARTICLE_IDS" -> "存量知识页快照";
+            case "KNOWLEDGE_GAP" -> "知识缺口与经理要点";
+            default -> "导入来源";
+        };
         List<KnowledgeCitation> citations = proposal.citations().stream()
                 .map(citation -> new KnowledgeCitation(UUID.randomUUID(), versionId, null,
                         KnowledgeCitation.SOURCE_IMPORT_DOCUMENT, job.sourceId(),
-                        "ARTICLE_IDS".equals(job.sourceType()) ? "存量知识页快照" : "导入来源",
-                        citation.locator(), citation.quote(), false, false))
+                        sourceLabel, citation.locator(), citation.quote(), false, false))
                 .toList();
         revisions.insertCitations(scope.tenantId(), scope.communityId(), versionId, citations);
         List<KnowledgeCitation> verified = citationVerifier.verifyAll(scope.tenantId(),
@@ -399,6 +410,44 @@ public class KnowledgeCurationWorker {
         return new KnowledgeCurationRuntimeClient.WikiIndexPagePayload(page.pageId(), page.title(),
                 page.pageType(), page.category(), page.summary(), page.aliases(), page.headings(),
                 page.supersededByPageId());
+    }
+
+    private UUID extractTargetArticleId(JobRow job) {
+        if (job.requestJson() == null || job.requestJson().isBlank()) {
+            return null;
+        }
+        try {
+            var node = json.readTree(job.requestJson());
+            String raw = node == null ? "" : node.path("targetArticleId").asText("");
+            return raw.isBlank() ? null : UUID.fromString(raw);
+        } catch (RuntimeException ex) {
+            log.warn("解析 GAP_TO_FAQ targetArticleId 失败 jobId={} error={}",
+                    job.id(), ex.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    private KnowledgeCurationDraft.Proposal normalizeForJob(
+            JobRow job, KnowledgeCurationDraft.Proposal proposal, UUID forcedTargetArticleId) {
+        if (!"GAP_TO_FAQ".equals(job.jobType())) {
+            return proposal;
+        }
+        String pageType = proposal.pageType() == null ? "FAQ" : proposal.pageType();
+        if (forcedTargetArticleId != null) {
+            return new KnowledgeCurationDraft.Proposal(
+                    "UPDATE_PAGE", forcedTargetArticleId, proposal.slug(), proposal.title(),
+                    proposal.summary(), proposal.aliases(), proposal.category(), pageType,
+                    proposal.suggestedAudience(), proposal.contentMd(), proposal.links(),
+                    proposal.citations());
+        }
+        if (proposal.pageType() == null) {
+            return new KnowledgeCurationDraft.Proposal(
+                    proposal.action(), proposal.targetArticleId(), proposal.slug(), proposal.title(),
+                    proposal.summary(), proposal.aliases(), proposal.category(), pageType,
+                    proposal.suggestedAudience(), proposal.contentMd(), proposal.links(),
+                    proposal.citations());
+        }
+        return proposal;
     }
 
     private void fail(TenantContext scope, JobRow job, UUID claimToken, String errorCode) {

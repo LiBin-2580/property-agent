@@ -1,7 +1,7 @@
 ---
 title: 变更日志
 status: Active
-version: 1.22.16
+version: 1.22.17
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -21,6 +21,8 @@ related_documents:
 
 ## Unreleased
 ### Added
+
+- 管理端知识库升级为完整 LLM Wiki 工作台（P018 Phase 2，V52）：`/admin/knowledge` 升级为左右分栏工作台（左侧按分类/受众分组的 500 页上限轻量目录树 + 列表视图无损切换，右侧安全结构化 Markdown 阅读器、实时章节目录锚点跳转、双向链接与修订版历史/回滚中心），编辑器新增实时章节切分预览（零新增依赖，与后端共享 Golden 校验 100% 一致，零 `v-html`），`/admin/knowledge/compare` 保持独立无影响；`ROLE-002/003` 严格只读隔离（仅见已授权已发布页及可见对端 `ACTIVE` 链接）。`ROLE-001` 新增：出链/入向反链双向维护、AI 提案链接审批与 `SUPERSEDES`/`PREREQUISITE` 有向防环；修订版历史段落级 Diff 与一键「回滚并发布 / 回滚为草稿」（仅限 `SUPERSEDED`，有活跃草稿 409 阻断）；脱敏知识缺口中心（复发自动重开、`IGNORED` 静默、勾选 1～10 条同受众 `OPEN` 缺口 + 必填经理要点发起 `GAP_TO_FAQ` 或外发关闭时手工转草稿，批准发布同事务自动置 `RESOLVED`）；以及无状态同步「检索调试沙盒」（Phase 2 固定 `OWNER` 视角、物理零业务副作用、PostgreSQL 咨询锁 5 次/分钟与 50 次/日限流 + 脱敏审计、≤25s 预算、走独立策展模型故障域且零改动 P017 部署指纹）。已通过 Java 93/93、Python 全量、Web 445/445、Playwright E2E 2/2、Level C 双轴独立代码评审 PASS 及负责人 2026-11-27 手工视觉验收（`verify:security` 待远端 CI 补跑）。
 
 - 管理端知识库与客服 Agent 完成 LLM Wiki 核心闭环（P018 Phase 1，V49～V51）：知识库升级为不可变内容修订版、确定性章节切分与双域受众隔离（`OWNER/STAFF/REPAIR/COLLECTION`），编辑已发布页只生成工作草稿、线上旧版继续服务，向业主开放或放宽员工角色需经理二次确认并写差量审计，客服/财务仅见服务端授权的已发布页；经理开启小区级外发安全开关后，可粘贴制度文本或上传 PDF/DOCX 触发 AI 分块编译提案，逐页核验引用、PII/动态事实告警后独立批准、微调或退回（绝不自动发布，冲突自动跳过保护人工草稿）；客服 Agent 切换为受控两步式 LLM Wiki 目录导航与 3 层防幻觉门禁（Java `reply-message` TOCTOU 复核 `409` 自动转人工、业主端裁剪内部 `versionId/sectionId`、无匹配/依据不足自动脱敏幂等记入知识缺口并 90 天归档），同时下线旧 `/internal/agent-tools/knowledge-search` 并将 V30 90 天清理单一归口至 `knowledge_source_document`。已完成全量自动化门禁（Java 1544/1544、Python 930/930、Web 438/438、`verify:security`）、Level C 双轴独立 Review（Blocking/Major/Minor=0）、`deepseek-flash` 107 题真实检索评测（Recall@3 `1.000`、Precision@1 `0.957`、无答案识别 `1.000`、回答忠实度 `1.000`）与负责人 2026-11-27 闭环/视觉验收。
 

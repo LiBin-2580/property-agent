@@ -1,13 +1,13 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.97
+  version: 1.1.99
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-11-26
+  last_updated: 2026-11-27
   last_reviewed: 2026-10-04
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -61,7 +61,7 @@ x-p017-t041-phase1-design:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.97
+  version: 1.1.99
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -3275,6 +3275,359 @@ paths:
         '401': { $ref: '#/components/responses/ProblemResponse' }
         '403': { $ref: '#/components/responses/ProblemResponse' }
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /knowledge/tree:
+    get:
+      operationId: getKnowledgeTree
+      tags: [knowledge]
+      summary: 轻量 Wiki 页面树（P018 Phase 2）
+      description: >-
+        返回不含正文内容的轻量知识页节点，单小区上限 500 节点并带 truncated 标记。
+        ROLE-002/003 按库内活角色裁剪且仅见授权 PUBLISHED 页，workingVersionStatus 恒为 null。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/KnowledgeArticleStatus' }
+        - name: keyword
+          in: query
+          schema: { type: string, maxLength: 200 }
+        - name: category
+          in: query
+          schema: { type: string, maxLength: 64 }
+        - name: audience
+          in: query
+          schema: { $ref: '#/components/schemas/KnowledgeAudienceType' }
+        - name: pageType
+          in: query
+          schema: { $ref: '#/components/schemas/KnowledgePageType' }
+        - name: revisionStatus
+          in: query
+          schema: { type: string, enum: [DRAFT, IN_REVIEW, PUBLISHED] }
+      responses:
+        '200':
+          description: 轻量页面树
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KnowledgeTreeResponse' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /knowledge/articles/{articleId}/revisions:
+    get:
+      operationId: listKnowledgeArticleRevisions
+      tags: [knowledge]
+      summary: 知识页修订版历史列表（P018 Phase 2，仅 ROLE-001）
+      x-roles: [ROLE-001]
+      parameters:
+        - name: articleId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 按修订版序号降序排列的历史列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/KnowledgeRevisionHistoryItem' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /knowledge/articles/{articleId}/revisions/{revisionId}:
+    get:
+      operationId: getKnowledgeArticleRevision
+      tags: [knowledge]
+      summary: 查询指定内容修订版完整详情（P018 Phase 2，仅 ROLE-001）
+      x-roles: [ROLE-001]
+      parameters:
+        - name: articleId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: revisionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 指定修订版正文、章节、引用与告警详情
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KnowledgeRevisionDetailResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /knowledge/articles/{articleId}/revisions/{revisionId}/rollback:
+    post:
+      operationId: rollbackKnowledgeArticleRevision
+      tags: [knowledge]
+      summary: 回滚到指定历史 SUPERSEDED 修订版（P018 Phase 2，仅 ROLE-001）
+      description: >-
+        仅允许回滚到历史 SUPERSEDED 修订版；若当前存在活跃工作修订版（DRAFT/IN_REVIEW）返回 409 WORKING_REVISION_EXISTS。
+        原样克隆章节与历史引用（不因 90 天归档二次阻断），保持页面当前 audiences/slug/pageType 不变；
+        mode=PUBLISH 走 I5 原子发布并递增 Lock Version，mode=DRAFT 仅生成 ROLLBACK 草稿不改 Lock Version。
+      x-roles: [ROLE-001]
+      parameters:
+        - name: articleId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: revisionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/KnowledgeRevisionRollbackRequest' }
+      responses:
+        '200':
+          description: 回滚后的知识页摘要
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KnowledgeArticleResponse' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /knowledge/articles/{articleId}/links:
+    get:
+      operationId: listKnowledgeArticleLinks
+      tags: [knowledge]
+      summary: 查询知识页出链与入向反链（P018 Phase 2）
+      description: >-
+        ROLE-001 可见全部状态链接；ROLE-002/003 仅见 ACTIVE 且对端页为 PUBLISHED 并在自身活角色可见范围内的链接。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      parameters:
+        - name: articleId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 双向链接列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KnowledgeLinksResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+    post:
+      operationId: createKnowledgeArticleLink
+      tags: [knowledge]
+      summary: 手动新增知识页链接（P018 Phase 2，仅 ROLE-001）
+      description: >-
+        支持草稿页预连；SUPERSEDES/PREREQUISITE 强制防环（409 LINK_CYCLE_CONFLICT）；
+        命中历史 REJECTED 或 PROPOSED 同键链接时自动翻回 ACTIVE。
+      x-roles: [ROLE-001]
+      parameters:
+        - name: articleId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/KnowledgeLinkCreateRequest' }
+      responses:
+        '201':
+          description: 链接已创建或激活
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KnowledgeLinkItem' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /knowledge/articles/{articleId}/links/{linkId}/approve:
+    post:
+      operationId: approveKnowledgeArticleLink
+      tags: [knowledge]
+      summary: 批准 PROPOSED 知识页链接转 ACTIVE（P018 Phase 2，仅 ROLE-001）
+      x-roles: [ROLE-001]
+      parameters:
+        - name: articleId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: linkId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: 提案链接已批准生效 }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /knowledge/articles/{articleId}/links/{linkId}/reject:
+    post:
+      operationId: rejectKnowledgeArticleLink
+      tags: [knowledge]
+      summary: 拒绝 PROPOSED 知识页链接并留痕 REJECTED（P018 Phase 2，仅 ROLE-001）
+      x-roles: [ROLE-001]
+      parameters:
+        - name: articleId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: linkId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: 提案链接已拒绝 }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /knowledge/articles/{articleId}/links/{linkId}:
+    delete:
+      operationId: deleteKnowledgeArticleLink
+      tags: [knowledge]
+      summary: 物理删除知识页链接并写审计（P018 Phase 2，仅 ROLE-001）
+      x-roles: [ROLE-001]
+      parameters:
+        - name: articleId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: linkId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: 链接已删除 }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /knowledge/gaps:
+    get:
+      operationId: listKnowledgeGaps
+      tags: [knowledge]
+      summary: 脱敏知识缺口分页列表（P018 Phase 2，仅 ROLE-001）
+      x-roles: [ROLE-001]
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [OPEN, RESOLVED, IGNORED, ARCHIVED, ALL], default: OPEN }
+        - name: audience
+          in: query
+          schema: { $ref: '#/components/schemas/KnowledgeAudienceType' }
+        - name: keyword
+          in: query
+          schema: { type: string, maxLength: 200 }
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+      responses:
+        '200':
+          description: 缺口列表（按触发频次与最近触发时间降序）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KnowledgeGapPage' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /knowledge/gaps/{gapId}/ignore:
+    post:
+      operationId: ignoreKnowledgeGap
+      tags: [knowledge]
+      summary: 忽略 OPEN 知识缺口（P018 Phase 2，仅 ROLE-001）
+      x-roles: [ROLE-001]
+      parameters:
+        - name: gapId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: 缺口已标记 IGNORED }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /knowledge/gaps/{gapId}/reopen:
+    post:
+      operationId: reopenKnowledgeGap
+      tags: [knowledge]
+      summary: 恢复 IGNORED/RESOLVED/ARCHIVED 缺口为 OPEN（P018 Phase 2，仅 ROLE-001）
+      x-roles: [ROLE-001]
+      parameters:
+        - name: gapId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: 缺口已恢复 OPEN }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /knowledge/gaps/{gapId}/resolve:
+    post:
+      operationId: resolveKnowledgeGap
+      tags: [knowledge]
+      summary: 人工关联已发布知识页并标记缺口 RESOLVED（P018 Phase 2，仅 ROLE-001）
+      x-roles: [ROLE-001]
+      parameters:
+        - name: gapId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/KnowledgeGapResolveRequest' }
+      responses:
+        '204': { description: 缺口已关联并标记 RESOLVED }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /knowledge/retrieval-sandbox:
+    post:
+      operationId: runKnowledgeRetrievalSandbox
+      tags: [knowledge]
+      summary: ROLE-001 检索调试沙盒（P018 Phase 2，无状态两步 Dry-Run）
+      description: >-
+        仅 ROLE-001；Phase 2 固定 OWNER（客服视角），复用生产目录/章节装配、两步导航 Prompt 与只读证据复核；
+        物理零业务副作用（不建会话/消息/工单/缺口），受小区每分钟 5 次与每日 50 次限流（429 SANDBOX_RATE_LIMIT_EXCEEDED），写脱敏审计。
+      x-roles: [ROLE-001]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/KnowledgeRetrievalSandboxRequest' }
+      responses:
+        '200':
+          description: 沙盒两步导航与试答诊断结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KnowledgeRetrievalSandboxResponse' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '429': { $ref: '#/components/responses/ProblemResponse' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /conversations:
     get:
@@ -7248,6 +7601,54 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/StaffRuntimeError'
+  /internal/runtime/knowledge/sandbox-navigate:
+    post:
+      operationId: sandboxNavigateKnowledgeWiki
+      tags: [agent-runtime]
+      x-internal: true
+      summary: 检索调试沙盒 Step 1 无状态目录导航（P018 Phase 2）
+      security:
+        - serviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/KnowledgeSandboxNavigateRequest' }
+      responses:
+        '200':
+          description: 目录导航结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KnowledgeSandboxNavigateResponse' }
+        '401': { description: 服务签名无效, content: { application/json: { schema: { $ref: '#/components/schemas/StaffRuntimeAuthError' } } } }
+        '403': { description: 非 java-api 调用, content: { application/json: { schema: { $ref: '#/components/schemas/StaffRuntimeError' } } } }
+        '422': { description: 参数校验失败, content: { application/json: { schema: { $ref: '#/components/schemas/StaffRuntimeValidationError' } } } }
+        '502': { description: 模型输出非法, content: { application/json: { schema: { $ref: '#/components/schemas/StaffRuntimeError' } } } }
+        '503': { description: 模型不可用, content: { application/json: { schema: { $ref: '#/components/schemas/StaffRuntimeError' } } } }
+  /internal/runtime/knowledge/sandbox-compose:
+    post:
+      operationId: sandboxComposeKnowledgeAnswer
+      tags: [agent-runtime]
+      x-internal: true
+      summary: 检索调试沙盒 Step 2 无状态试答与引用装配（P018 Phase 2）
+      security:
+        - serviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/KnowledgeSandboxComposeRequest' }
+      responses:
+        '200':
+          description: 试答与真实章节摘录引用
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KnowledgeSandboxComposeResponse' }
+        '401': { description: 服务签名无效, content: { application/json: { schema: { $ref: '#/components/schemas/StaffRuntimeAuthError' } } } }
+        '403': { description: 非 java-api 调用, content: { application/json: { schema: { $ref: '#/components/schemas/StaffRuntimeError' } } } }
+        '422': { description: 参数校验失败, content: { application/json: { schema: { $ref: '#/components/schemas/StaffRuntimeValidationError' } } } }
+        '502': { description: 模型输出非法, content: { application/json: { schema: { $ref: '#/components/schemas/StaffRuntimeError' } } } }
+        '503': { description: 模型不可用, content: { application/json: { schema: { $ref: '#/components/schemas/StaffRuntimeError' } } } }
   /internal/runtime/ops/snapshot:
     post:
       operationId: readRuntimeOperationsSnapshot
@@ -9321,6 +9722,10 @@ components:
           type: boolean
           default: false
           description: audiences 含 OWNER 时必须为 true，否则 409 OWNER_EXPOSURE_CONFIRMATION_REQUIRED；确认创建后写入受众差量审计
+        sourceGapId:
+          type: [string, "null"]
+          format: uuid
+          description: 可选关联知识缺口 ID（手工转草稿兜底，发布该草稿时同事务自动将 OPEN 缺口置 RESOLVED）
     KnowledgeArticleUpdateRequest:
       type: object
       required: [title, content]
@@ -9476,6 +9881,19 @@ components:
         articleIds:
           type: array
           items: { type: string, format: uuid }
+        gapIds:
+          type: array
+          maxItems: 10
+          description: GAP_TO_FAQ 必填（1～10 条同受众 OPEN 知识缺口）
+          items: { type: string, format: uuid }
+        managerGuidance:
+          type: string
+          maxLength: 5000
+          description: GAP_TO_FAQ 必填物业经理权威答复要点（防 LLM 编造政策）
+        targetArticleId:
+          type: [string, "null"]
+          format: uuid
+          description: GAP_TO_FAQ 可选指定补充已有 FAQ 页 ID（目标页不可存在活跃工作修订版）
     KnowledgeCurationProposalItem:
       type: object
       required: [action, title, status]
@@ -9508,6 +9926,323 @@ components:
           items: { $ref: '#/components/schemas/KnowledgeCurationProposalItem' }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: [string, "null"], format: date-time }
+    KnowledgeTreeNode:
+      type: object
+      required: [id, slug, title, status, audiences]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        title: { type: string }
+        category: { type: [string, "null"] }
+        pageType:
+          oneOf:
+            - { $ref: '#/components/schemas/KnowledgePageType' }
+            - { type: "null" }
+        status: { $ref: '#/components/schemas/KnowledgeArticleStatus' }
+        workingVersionStatus:
+          oneOf:
+            - { $ref: '#/components/schemas/KnowledgeRevisionStatus' }
+            - { type: "null" }
+        audiences:
+          type: array
+          items: { $ref: '#/components/schemas/KnowledgeAudienceRule' }
+        reviewDueAt: { type: [string, "null"], format: date-time }
+        updatedAt: { type: [string, "null"], format: date-time }
+    KnowledgeTreeResponse:
+      type: object
+      required: [total, truncated, items]
+      properties:
+        total: { type: integer, format: int32 }
+        truncated: { type: boolean }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/KnowledgeTreeNode' }
+    KnowledgeRevisionHistoryItem:
+      type: object
+      required: [id, revisionNo, status, sourceKind, title, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        revisionNo: { type: integer, format: int32 }
+        status: { $ref: '#/components/schemas/KnowledgeRevisionStatus' }
+        sourceKind: { type: string, enum: [MANUAL, IMPORT, LLM_DRAFT, ROLLBACK] }
+        parentVersionId: { type: [string, "null"], format: uuid }
+        curationJobId: { type: [string, "null"], format: uuid }
+        sourceGapId: { type: [string, "null"], format: uuid }
+        title: { type: string }
+        summary: { type: [string, "null"] }
+        reviewedBy: { type: [string, "null"], format: uuid }
+        reviewedAt: { type: [string, "null"], format: date-time }
+        publishedBy: { type: [string, "null"], format: uuid }
+        publishedAt: { type: [string, "null"], format: date-time }
+        rejectReason: { type: [string, "null"] }
+        createdBy: { type: [string, "null"], format: uuid }
+        createdAt: { type: string, format: date-time }
+    KnowledgeRevisionSectionItem:
+      type: object
+      required: [id, ordinal, headingPath, anchor, content, charCount]
+      properties:
+        id: { type: string, format: uuid }
+        ordinal: { type: integer, format: int32 }
+        heading: { type: [string, "null"] }
+        headingPath:
+          type: array
+          items: { type: string }
+        anchor: { type: string }
+        content: { type: string }
+        charCount: { type: integer, format: int32 }
+    KnowledgeRevisionDetailResponse:
+      type: object
+      required: [id, articleId, revisionNo, title, contentMd, status, sourceKind, sections, citations, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        articleId: { type: string, format: uuid }
+        revisionNo: { type: integer, format: int32 }
+        title: { type: string }
+        summary: { type: [string, "null"] }
+        aliases:
+          type: array
+          items: { type: string }
+        category: { type: [string, "null"] }
+        contentMd: { type: string }
+        headings:
+          type: array
+          items: { type: string }
+        status: { $ref: '#/components/schemas/KnowledgeRevisionStatus' }
+        sourceKind: { type: string, enum: [MANUAL, IMPORT, LLM_DRAFT, ROLLBACK] }
+        parentVersionId: { type: [string, "null"], format: uuid }
+        curationJobId: { type: [string, "null"], format: uuid }
+        sourceGapId: { type: [string, "null"], format: uuid }
+        reviewedBy: { type: [string, "null"], format: uuid }
+        reviewedAt: { type: [string, "null"], format: date-time }
+        publishedBy: { type: [string, "null"], format: uuid }
+        publishedAt: { type: [string, "null"], format: date-time }
+        rejectReason: { type: [string, "null"] }
+        sections:
+          type: array
+          items: { $ref: '#/components/schemas/KnowledgeRevisionSectionItem' }
+        citations:
+          type: array
+          items: { $ref: '#/components/schemas/KnowledgeCitationResponse' }
+        piiWarnings:
+          type: array
+          items: { type: string }
+        dynamicFactWarnings:
+          type: array
+          items: { type: string }
+        createdAt: { type: string, format: date-time }
+    KnowledgeRevisionRollbackRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        mode: { type: string, enum: [PUBLISH, DRAFT], default: PUBLISH }
+        reason: { type: [string, "null"], maxLength: 300 }
+    KnowledgeLinkRelation:
+      type: string
+      enum: [RELATED, PREREQUISITE, SUPERSEDES, SEE_ALSO]
+    KnowledgeLinkPeerArticle:
+      type: object
+      required: [id, slug, title, status]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        title: { type: string }
+        category: { type: [string, "null"] }
+        pageType:
+          oneOf:
+            - { $ref: '#/components/schemas/KnowledgePageType' }
+            - { type: "null" }
+        status: { $ref: '#/components/schemas/KnowledgeArticleStatus' }
+    KnowledgeLinkItem:
+      type: object
+      required: [id, relation, status, createdAt, peer]
+      properties:
+        id: { type: string, format: uuid }
+        relation: { $ref: '#/components/schemas/KnowledgeLinkRelation' }
+        status: { type: string, enum: [PROPOSED, ACTIVE, REJECTED] }
+        label: { type: [string, "null"] }
+        curationJobId: { type: [string, "null"], format: uuid }
+        createdAt: { type: string, format: date-time }
+        peer: { $ref: '#/components/schemas/KnowledgeLinkPeerArticle' }
+    KnowledgeLinksResponse:
+      type: object
+      required: [outgoing, incoming]
+      properties:
+        outgoing:
+          type: array
+          items: { $ref: '#/components/schemas/KnowledgeLinkItem' }
+        incoming:
+          type: array
+          items: { $ref: '#/components/schemas/KnowledgeLinkItem' }
+    KnowledgeLinkCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [toArticleId, relation]
+      properties:
+        toArticleId: { type: string, format: uuid }
+        relation: { $ref: '#/components/schemas/KnowledgeLinkRelation' }
+        label: { type: [string, "null"], maxLength: 200 }
+    KnowledgeGapItem:
+      type: object
+      required: [id, audience, occurrenceCount, lastSeenAt, status, pendingProposalArticleIds, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        audience: { $ref: '#/components/schemas/KnowledgeAudienceType' }
+        sampleQuestionRedacted: { type: [string, "null"] }
+        agentType: { type: [string, "null"] }
+        occurrenceCount: { type: integer, format: int32 }
+        lastSeenAt: { type: string, format: date-time }
+        status: { type: string, enum: [OPEN, RESOLVED, IGNORED, ARCHIVED] }
+        resolvedArticleId: { type: [string, "null"], format: uuid }
+        resolvedArticleTitle: { type: [string, "null"] }
+        archivedAt: { type: [string, "null"], format: date-time }
+        pendingProposalArticleIds:
+          type: array
+          items: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+    KnowledgeGapPage:
+      type: object
+      required: [offset, limit, total, items]
+      properties:
+        offset: { type: integer, format: int64 }
+        limit: { type: integer, format: int32 }
+        total: { type: integer, format: int64 }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/KnowledgeGapItem' }
+    KnowledgeGapResolveRequest:
+      type: object
+      additionalProperties: false
+      required: [articleId]
+      properties:
+        articleId: { type: string, format: uuid }
+    KnowledgeRetrievalSandboxRequest:
+      type: object
+      additionalProperties: false
+      required: [question]
+      properties:
+        question: { type: string, minLength: 1, maxLength: 500 }
+    KnowledgeRetrievalSandboxCandidatePage:
+      type: object
+      required: [pageId, title]
+      properties:
+        pageId: { type: string, format: uuid }
+        title: { type: string }
+        category: { type: [string, "null"] }
+        pageType:
+          oneOf:
+            - { $ref: '#/components/schemas/KnowledgePageType' }
+            - { type: "null" }
+        summary: { type: [string, "null"] }
+    KnowledgeRetrievalSandboxLinkedHint:
+      type: object
+      required: [relation, sourcePageId, targetPageId, targetTitle]
+      properties:
+        relation: { type: string }
+        sourcePageId: { type: string, format: uuid }
+        targetPageId: { type: string, format: uuid }
+        targetTitle: { type: string }
+        summary: { type: [string, "null"] }
+    KnowledgeRetrievalSandboxSource:
+      type: object
+      required: [reference, title, snippet, anchor, headingPath]
+      properties:
+        reference: { type: string }
+        title: { type: string }
+        snippet: { type: string }
+        versionId: { type: [string, "null"], format: uuid }
+        sectionId: { type: [string, "null"], format: uuid }
+        anchor: { type: string }
+        headingPath:
+          type: array
+          items: { type: string }
+    KnowledgeRetrievalSandboxTimings:
+      type: object
+      required: [indexMs, navigateMs, readPagesMs, composeMs, totalMs]
+      properties:
+        indexMs: { type: integer, format: int64 }
+        navigateMs: { type: integer, format: int64 }
+        readPagesMs: { type: integer, format: int64 }
+        composeMs: { type: integer, format: int64 }
+        totalMs: { type: integer, format: int64 }
+    KnowledgeRetrievalSandboxResponse:
+      type: object
+      required: [audience, outcome, catalogMode, totalPublishedPages, selectedCategories, candidatePages, navigationReason, linkedHints, truncated, answerPreview, sources, evidenceGatePassed, timingsMs]
+      properties:
+        audience: { type: string, enum: [OWNER] }
+        outcome: { type: string, enum: [ANSWERED, NO_MATCH, INSUFFICIENT, DEGRADED] }
+        catalogMode: { type: string, enum: [FLAT, CATEGORIES_REQUIRED] }
+        totalPublishedPages: { type: integer, format: int32 }
+        selectedCategories:
+          type: array
+          items: { type: string }
+        candidatePages:
+          type: array
+          items: { $ref: '#/components/schemas/KnowledgeRetrievalSandboxCandidatePage' }
+        navigationReason: { type: string }
+        linkedHints:
+          type: array
+          items: { $ref: '#/components/schemas/KnowledgeRetrievalSandboxLinkedHint' }
+        truncated: { type: boolean }
+        evidenceSufficiency: { type: [string, "null"], enum: [SUFFICIENT, INSUFFICIENT, null] }
+        answerPreview: { type: string }
+        sources:
+          type: array
+          items: { $ref: '#/components/schemas/KnowledgeRetrievalSandboxSource' }
+        evidenceGatePassed: { type: boolean }
+        failureCode: { type: [string, "null"] }
+        failureMessage: { type: [string, "null"] }
+        timingsMs: { $ref: '#/components/schemas/KnowledgeRetrievalSandboxTimings' }
+    KnowledgeSandboxNavigateRequest:
+      type: object
+      additionalProperties: false
+      required: [stage, question]
+      properties:
+        stage: { type: string, enum: [SELECT_CATEGORIES, SELECT_PAGES] }
+        question: { type: string, minLength: 1, maxLength: 500 }
+        categories:
+          type: array
+          items: { $ref: '#/components/schemas/WikiIndexCategoryItem' }
+        catalog:
+          type: array
+          items: { $ref: '#/components/schemas/WikiIndexPageItem' }
+    KnowledgeSandboxNavigateResponse:
+      type: object
+      required: [stage, matchStatus, selectedCategories, selectedPageIds, reason, modelId, promptVersion]
+      properties:
+        stage: { type: string, enum: [SELECT_CATEGORIES, SELECT_PAGES] }
+        matchStatus: { type: string, enum: [MATCHED, NO_MATCH] }
+        selectedCategories:
+          type: array
+          items: { type: string }
+        selectedPageIds:
+          type: array
+          items: { type: string, format: uuid }
+        reason: { type: string }
+        modelId: { type: string }
+        promptVersion: { type: string }
+    KnowledgeSandboxComposeRequest:
+      type: object
+      additionalProperties: false
+      required: [question, pages]
+      properties:
+        question: { type: string, minLength: 1, maxLength: 500 }
+        pages:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items: { $ref: '#/components/schemas/WikiReadPageItem' }
+    KnowledgeSandboxComposeResponse:
+      type: object
+      required: [evidenceSufficiency, content, sources, modelId, promptVersion]
+      properties:
+        evidenceSufficiency: { type: string, enum: [SUFFICIENT, INSUFFICIENT] }
+        content: { type: string }
+        sources:
+          type: array
+          items: { $ref: '#/components/schemas/AgentReplySource' }
+        modelId: { type: string }
+        promptVersion: { type: string }
+        failureReason: { type: [string, "null"] }
     WikiIndexRequest:
       type: object
       additionalProperties: false

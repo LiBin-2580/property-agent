@@ -21,6 +21,7 @@ import com.propertyagent.server.knowledge.repository.KnowledgeArticleEventMapper
 import com.propertyagent.server.knowledge.repository.KnowledgeArticleRepository;
 import com.propertyagent.server.knowledge.repository.KnowledgeAudienceRepository;
 import com.propertyagent.server.knowledge.repository.KnowledgeCurationJobRepository;
+import com.propertyagent.server.knowledge.repository.KnowledgeGapRepository;
 import com.propertyagent.server.knowledge.repository.KnowledgeLinkRepository;
 import com.propertyagent.server.knowledge.repository.KnowledgeRevisionRepository;
 import com.propertyagent.server.operations.api.AuditEventService;
@@ -29,6 +30,7 @@ import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -87,8 +89,10 @@ public class KnowledgeArticleApplicationService {
     private final KnowledgeCitationVerifierService citationVerifier;
     private final KnowledgeReadAccessService readAccess;
     private final KnowledgeCurationJobRepository curationJobs;
+    private final KnowledgeGapRepository gaps;
     private final AuditEventService auditEvents;
 
+    @Autowired
     public KnowledgeArticleApplicationService(KnowledgeArticleRepository repository,
                                               KnowledgeArticleEventMapper eventMapper,
                                               KnowledgeRevisionRepository revisions,
@@ -100,6 +104,7 @@ public class KnowledgeArticleApplicationService {
                                               KnowledgeCitationVerifierService citationVerifier,
                                               KnowledgeReadAccessService readAccess,
                                               KnowledgeCurationJobRepository curationJobs,
+                                              KnowledgeGapRepository gaps,
                                               AuditEventService auditEvents) {
         this.repository = repository;
         this.eventMapper = eventMapper;
@@ -112,7 +117,25 @@ public class KnowledgeArticleApplicationService {
         this.citationVerifier = citationVerifier;
         this.readAccess = readAccess;
         this.curationJobs = curationJobs;
+        this.gaps = gaps;
         this.auditEvents = auditEvents;
+    }
+
+    /** 兼容既有单测的无缺口仓库构造器。 */
+    public KnowledgeArticleApplicationService(KnowledgeArticleRepository repository,
+                                              KnowledgeArticleEventMapper eventMapper,
+                                              KnowledgeRevisionRepository revisions,
+                                              KnowledgeAudienceRepository audiences,
+                                              KnowledgeLinkRepository links,
+                                              KnowledgePageBootstrapService bootstrap,
+                                              SectionSplitterService splitter,
+                                              KnowledgeContentGuardService contentGuard,
+                                              KnowledgeCitationVerifierService citationVerifier,
+                                              KnowledgeReadAccessService readAccess,
+                                              KnowledgeCurationJobRepository curationJobs,
+                                              AuditEventService auditEvents) {
+        this(repository, eventMapper, revisions, audiences, links, bootstrap, splitter, contentGuard,
+                citationVerifier, readAccess, curationJobs, null, auditEvents);
     }
 
     // =====================================================================
@@ -138,6 +161,13 @@ public class KnowledgeArticleApplicationService {
                     "向业主开放知识内容需要显式二次确认");
         }
 
+        if (request.sourceGapId() != null) {
+            if (gaps == null || gaps.findById(ctx.tenantId(), ctx.communityId(), request.sourceGapId()).isEmpty()) {
+                throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
+                        "关联的知识缺口不存在");
+            }
+        }
+
         KnowledgeArticle article = new KnowledgeArticle();
         article.setId(articleId);
         article.setTenantId(ctx.tenantId());
@@ -161,7 +191,7 @@ public class KnowledgeArticleApplicationService {
 
         bootstrap.initializeDraft(article, normalizeSummary(request.summary()),
                 normalizeAliases(request.aliases()), rules, KnowledgeRevision.SOURCE_MANUAL,
-                ctx.operatorId());
+                ctx.operatorId(), request.sourceGapId());
         if (rules.stream().anyMatch(rule -> KnowledgeAudienceRule.OWNER.equals(rule.audience()))) {
             auditAudience(articleId, "KNOWLEDGE_OWNER_EXPOSURE_GRANTED", List.of(), rules, "L2", null);
         }
@@ -208,7 +238,7 @@ public class KnowledgeArticleApplicationService {
                     working.communityId(), working.articleId(), working.versionNo(), title, summary,
                     aliases, category, content, split.h2Headings(), SectionSplitterService.sha256Hex(content),
                     working.status(), working.sourceKind(), working.parentVersionId(),
-                    working.curationJobId(), working.reviewedBy(), working.reviewedAt(),
+                    working.curationJobId(), working.sourceGapId(), working.reviewedBy(), working.reviewedAt(),
                     working.publishedBy(), working.publishedAt(), working.rejectReason(),
                     working.createdBy(), working.createdAt(), Instant.now());
             revisions.updateWorkingContent(updated);
@@ -340,7 +370,7 @@ public class KnowledgeArticleApplicationService {
                 normalizeAliases(request.aliases()), blankToNull(request.category()), content,
                 split.h2Headings(), SectionSplitterService.sha256Hex(content), working.status(),
                 working.sourceKind(), working.parentVersionId(), working.curationJobId(),
-                working.reviewedBy(), working.reviewedAt(), working.publishedBy(),
+                working.sourceGapId(), working.reviewedBy(), working.reviewedAt(), working.publishedBy(),
                 working.publishedAt(), working.rejectReason(), working.createdBy(),
                 working.createdAt(), Instant.now());
         revisions.updateWorkingContent(updated);
@@ -616,9 +646,35 @@ public class KnowledgeArticleApplicationService {
         audit(article.getId(), "KNOWLEDGE_ARTICLE_PUBLISHED", fromStatus, STATUS_PUBLISHED, "L2", null,
                 Map.of("versionId", working.id().toString(), "revisionNo", working.versionNo()));
         links.activateProposedLinks(ctx.tenantId(), ctx.communityId(), article.getId());
+        resolveLinkedOpenGaps(ctx, article.getId(), working);
         log.info("发布知识页 operatorId={} articleId={} versionId={}",
                 ctx.operatorId(), article.getId(), working.id());
         return updated;
+    }
+
+    /** Phase 2（Q10/Q13）：发布成功同事务将 GAP_TO_FAQ 或手工 sourceGapId 关联的 OPEN 缺口置 RESOLVED。 */
+    private void resolveLinkedOpenGaps(TenantContext ctx, UUID articleId, KnowledgeRevision published) {
+        if (gaps == null) {
+            return;
+        }
+        Set<UUID> candidateGapIds = new LinkedHashSet<>();
+        if (published.sourceGapId() != null) {
+            candidateGapIds.add(published.sourceGapId());
+        }
+        if (published.curationJobId() != null) {
+            candidateGapIds.addAll(gaps.findGapIdsByCurationJob(
+                    ctx.tenantId(), ctx.communityId(), published.curationJobId()));
+        }
+        if (candidateGapIds.isEmpty()) {
+            return;
+        }
+        List<UUID> resolved = gaps.resolveOpenByIds(
+                ctx.tenantId(), ctx.communityId(), candidateGapIds, articleId);
+        if (!resolved.isEmpty()) {
+            audit(articleId, "KNOWLEDGE_GAPS_AUTO_RESOLVED", "OPEN", "RESOLVED", "L2", null,
+                    Map.of("versionId", published.id().toString(),
+                            "resolvedGapIds", resolved.stream().map(UUID::toString).toList()));
+        }
     }
 
     /** 写操作后重新读取当前行（同一事务可见），保证响应带上新的 Lock Version。 */

@@ -418,6 +418,18 @@ export function useKnowledgeCuration(
     reviewLoading.value = false
   }
 
+  function attachJob(accepted: KnowledgeCurationJobResponse): void {
+    stopPolling()
+    requestSeq += 1
+    job.value = accepted
+    jobError.value = false
+    approvedArticleIds.value = {}
+    discardedArticleIds.value = {}
+    if (!isTerminal(accepted.status)) {
+      startPolling()
+    }
+  }
+
   /** 切换页面/卸载：停止轮询并丢弃所有在途响应（含审核详情）。 */
   function dispose(): void {
     stopPolling()
@@ -453,6 +465,7 @@ export function useKnowledgeCuration(
     approvedArticleIds,
     discardedArticleIds,
     refresh,
+    attachJob,
     startPolling,
     resetJob,
     uploadSource,

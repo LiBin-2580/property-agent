@@ -68,6 +68,21 @@ public class AuditEventServiceImpl implements AuditEventService {
         return doAppend(event);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public long countRecentByAction(UUID tenantId, UUID communityId, String action, Instant since) {
+        jdbcTemplate.queryForObject("SELECT set_config('app.tenant_id', ?, true)",
+                String.class, tenantId.toString());
+        jdbcTemplate.queryForObject("SELECT set_config('app.community_id', ?, true)",
+                String.class, communityId.toString());
+        Long count = jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM audit_event
+                 WHERE tenant_id = ? AND community_id = ?
+                   AND action = ? AND occurred_at >= ?
+                """, Long.class, tenantId, communityId, action, java.sql.Timestamp.from(since));
+        return count == null ? 0L : count;
+    }
+
     private UUID doAppend(OperationsEvent event) {
         event.validateContext();
 

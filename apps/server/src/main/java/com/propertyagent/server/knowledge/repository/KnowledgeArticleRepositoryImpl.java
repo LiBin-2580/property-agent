@@ -84,6 +84,17 @@ public class KnowledgeArticleRepositoryImpl implements KnowledgeArticleRepositor
     }
 
     @Override
+    public List<KnowledgeArticle> listTreeNodes(UUID tenantId, UUID communityId, String status,
+                                                String keyword, String category, String audience,
+                                                String pageType, String revisionStatus,
+                                                String visibilityAudiencesCsv,
+                                                String visibilityRolesCsv, int limit) {
+        return articleMapper.selectTreeNodes(tenantId, communityId, status,
+                toLikePattern(keyword), category, audience, pageType, revisionStatus,
+                visibilityAudiencesCsv, visibilityRolesCsv, limit);
+    }
+
+    @Override
     public boolean categoryExists(UUID tenantId, UUID communityId, String category) {
         return articleMapper.categoryExists(tenantId, communityId, category);
     }

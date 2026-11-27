@@ -27,6 +27,7 @@ public record KnowledgeRevision(
         String sourceKind,
         UUID parentVersionId,
         UUID curationJobId,
+        UUID sourceGapId,
         UUID reviewedBy,
         Instant reviewedAt,
         UUID publishedBy,
@@ -35,6 +36,19 @@ public record KnowledgeRevision(
         UUID createdBy,
         Instant createdAt,
         Instant updatedAt) {
+
+    public KnowledgeRevision(
+            UUID id, UUID tenantId, UUID communityId, UUID articleId, int versionNo,
+            String title, String summary, List<String> aliases, String category,
+            String contentMd, List<String> headings, String contentHash, String status,
+            String sourceKind, UUID parentVersionId, UUID curationJobId,
+            UUID reviewedBy, Instant reviewedAt, UUID publishedBy, Instant publishedAt,
+            String rejectReason, UUID createdBy, Instant createdAt, Instant updatedAt) {
+        this(id, tenantId, communityId, articleId, versionNo, title, summary, aliases, category,
+                contentMd, headings, contentHash, status, sourceKind, parentVersionId,
+                curationJobId, null, reviewedBy, reviewedAt, publishedBy, publishedAt,
+                rejectReason, createdBy, createdAt, updatedAt);
+    }
 
     public static final String STATUS_DRAFT = "DRAFT";
     public static final String STATUS_IN_REVIEW = "IN_REVIEW";

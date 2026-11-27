@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.78
+version: 1.4.79
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -657,4 +657,9 @@ T03 用财务和客服实际登录：检查同一责任人多套房、未来到�
 - `TEST-AGENT-002`（P018 扩充）：按 §12.1 覆盖客服两步式 LLM Wiki 导航、`RunQuotaTracker` 接线、`reply-message` TOCTOU `409 KNOWLEDGE_EVIDENCE_INVALID` → `create_work_item`、强类型 `AgentReplySource` 业主端裁剪、`knowledge_gap_occurrence` 交错重试真幂等与 PII 脱敏/200 上限/90 天归档，以及 ≥100 条评测集 `Recall@3 ≥ 90%`、`Precision@1 ≥ 85%`、忠实度 100%。评测集与 harness 固定在 `tests/agent_eval/wiki_retrieval/`（30 页/107 题），运行与结果口径见 [P018 检索评测记录](reviews/P018/retrieval-eval.md)；mock 基线不得作为模型质量或门槛 PASS 证据。
 - 2026-11-26：v1.4.76，P018 Phase 0 传播——更新 `TEST-KB-002` 与 `TEST-AGENT-002` 替代条款，新增 `TEST-KB-004`/`TEST-KB-005` 验收口径（仅更新测试规格，未运行）。
 - 2026-11-26：v1.4.77，P018 Phase 1 Ticket 03 实施——`TEST-AGENT-002` 主条款补齐 `usedSectionIds` 边界、系统截取 `snippet`（≤300 字）、客服 `RunQuotaTracker` `calls=4`/`input=16000` 超限降级、`AGENT_PAUSED`/`HUMAN_TAKEOVER` 不重复建单与 `knowledgeGapReason` 传递口径；Python 单测已按新口径通过（见 CURRENT P018 条目）。
+- `TEST-KB-006`（P018 Phase 2 树、修订版回滚与双向链接）：真实 PostgreSQL（`application_role` + FORCE RLS）验证 `GET /knowledge/tree` 500 上限与 `ROLE-002/003` 活角色过滤及隐藏 `workingVersionStatus`；回滚仅允许 `SUPERSEDED` 目标（含 `DISABLED` 重发）、保留当前 `audiences/slug/page_type`、90 天归档历史引用不二次阻断、存在活跃草稿返 `409 WORKING_REVISION_EXISTS`、记录 `AuditEvent`；双向链接 `ROLE-002/003` 隐藏无权/草稿对端存在性、`SUPERSEDES`/`PREREQUISITE` 成环返 `409 LINK_CYCLE_CONFLICT`、`PROPOSED` 拒绝置 `REJECTED`、`ACTIVE` 删除物理清除、手动重建激活旧 `REJECTED` 行。
+- `TEST-KB-007`（P018 Phase 2 缺口复发、`GAP_TO_FAQ` 与手工闭环）：真实 PostgreSQL 验证 `V52`（`knowledge_curation_job_gap` FORCE RLS + `source_gap_id` 双域外键）；`RESOLVED`/`ARCHIVED` 缺口复发受 200 上限保护自动重开 `OPEN`，`IGNORED` 保持静默且支持手动恢复；`GAP_TO_FAQ` 缺经理要点 400、外发关闭 403、1 作业最多落 1 篇 FAQ 提案，批准发布同事务将关联 `OPEN` 缺口置 `RESOLVED` 并回填 `resolved_article_id`（退回保持 `OPEN`）；手工 `sourceGapId` 草稿发布同事务自动 `RESOLVED`。
+- `TEST-KB-008`（P018 Phase 2 检索调试沙盒零副作用与隔离）：验证仅 `ROLE-001` 可调用（`002/003` 403）、`OWNER` 视角完整两步 Dry-Run（含单级与 `CATEGORIES_REQUIRED` 两级目录、`NO_MATCH`/`INSUFFICIENT`/只读证据复核诊断）、执行前后 `conversation`/`message`/`work_item`/`knowledge_gap`/`knowledge_gap_occurrence`/`agent_run` 行数零变化且恰新增 1 条 `AuditEvent`、5 次/分钟与 50 次/日限流 429、Python 沙盒复用独立故障域且 P017 `deployment_proof` 回归通过。
+- `TEST-KB-009`（P018 Phase 2 前端一致预览、Diff 与 Playwright 工作台 E2E）：Java 与 Web Vitest 共享 Golden Fixture 断言 `SectionSplitter` 100% 一致；纯 TS 段落级 LCS Diff 与零 `v-html` 防 XSS 单测全绿；Playwright 工作台 E2E 覆盖左侧树切换与筛选、实时章节预览、双向链接增删审批、修订版 Diff 与回滚、缺口转 FAQ、沙盒 Dry-Run 与 `ROLE-002/003` 权限隔离。
 - 2026-11-27：v1.4.78，P018 Phase 1 Ticket 07——登记 Wiki 检索评测集/harness 路径（30 页、107 题、`Recall@3`/`Precision@1`/无答案识别/忠实度）并明确 mock 基线不得作为模型质量证据；真实模型评测待具备模型网关配置的环境执行。
+- 2026-11-27：v1.4.79，P018 Phase 2 设计收敛传播——新增 `TEST-KB-006`～`TEST-KB-009`（树/回滚/链接、缺口复发与 `GAP_TO_FAQ`、沙盒零副作用、Java/TS Golden 与工作台 Playwright E2E 验收口径，均待实施后执行）。

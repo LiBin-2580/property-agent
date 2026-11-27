@@ -53,6 +53,13 @@ public interface KnowledgeArticleRepository {
                        String revisionStatus, String visibilityAudiencesCsv,
                        String visibilityRolesCsv);
 
+    /** 轻量 Wiki 页面树（不含正文；按分类、标题、ID 排序，limit 含截断探测）。 */
+    List<KnowledgeArticle> listTreeNodes(UUID tenantId, UUID communityId, String status,
+                                         String keyword, String category, String audience,
+                                         String pageType, String revisionStatus,
+                                         String visibilityAudiencesCsv, String visibilityRolesCsv,
+                                         int limit);
+
     /** 按 slug 读取知识页（策展链接目标解析）。 */
     Optional<KnowledgeArticle> findBySlug(UUID tenantId, UUID communityId, String slug);
 

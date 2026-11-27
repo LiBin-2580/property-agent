@@ -229,6 +229,70 @@ public interface KnowledgeArticleMapper extends BaseMapper<KnowledgeArticle> {
             @Param("offset") long offset,
             @Param("limit") int limit);
 
+    /**
+     * 轻量 Wiki 页面树查询（P018 Phase 2，不含 content 正文；共谓词 + 稳定分类/标题排序）。
+     */
+    @Select("""
+            <script>
+            SELECT a.id, a.tenant_id, a.community_id, a.slug, a.page_type, a.owner_id,
+                   a.review_due_at, a.published_version_id, a.title, '' AS content, a.category,
+                   a.status, a.version, a.published_at, a.published_by, a.created_by,
+                   a.created_at, a.updated_by, a.updated_at
+            FROM knowledge_article a
+            WHERE a.tenant_id = #{tenantId}
+              AND a.community_id = #{communityId}
+              <choose>
+                <when test="status != null">AND a.status = #{status}</when>
+                <otherwise>AND a.status IN ('DRAFT', 'PUBLISHED')</otherwise>
+              </choose>
+              <if test="category != null">AND a.category = #{category}</if>
+              <if test="pageType != null">AND a.page_type = #{pageType}</if>
+              <if test="revisionStatus != null">
+                <choose>
+                  <when test="revisionStatus == 'PUBLISHED'">
+                    AND a.status = 'PUBLISHED'
+                    AND NOT EXISTS (SELECT 1 FROM knowledge_article_version w
+                                     WHERE w.tenant_id = a.tenant_id
+                                       AND w.community_id = a.community_id
+                                       AND w.article_id = a.id
+                                       AND w.status IN ('DRAFT', 'IN_REVIEW'))
+                  </when>
+                  <otherwise>
+                    AND EXISTS (SELECT 1 FROM knowledge_article_version w
+                                 WHERE w.tenant_id = a.tenant_id
+                                   AND w.community_id = a.community_id
+                                   AND w.article_id = a.id
+                                   AND w.status = #{revisionStatus})
+                  </otherwise>
+                </choose>
+              </if>
+              <if test="keywordPattern != null">
+                AND (a.title ILIKE #{keywordPattern} ESCAPE '\\'
+                  OR a.content ILIKE #{keywordPattern} ESCAPE '\\')
+              </if>
+              <if test="audience != null">
+                AND EXISTS (SELECT 1 FROM knowledge_article_audience f
+                             WHERE f.tenant_id = a.tenant_id AND f.community_id = a.community_id
+                               AND f.article_id = a.id AND f.audience = #{audience})
+              </if>
+            """ + VISIBILITY_FILTER + """
+            ORDER BY a.category NULLS LAST, a.title ASC, a.id ASC
+            LIMIT #{limit}
+            </script>
+            """)
+    List<KnowledgeArticle> selectTreeNodes(
+            @Param("tenantId") UUID tenantId,
+            @Param("communityId") UUID communityId,
+            @Param("status") String status,
+            @Param("keywordPattern") String keywordPattern,
+            @Param("category") String category,
+            @Param("audience") String audience,
+            @Param("pageType") String pageType,
+            @Param("revisionStatus") String revisionStatus,
+            @Param("visibilityAudiencesCsv") String visibilityAudiencesCsv,
+            @Param("visibilityRolesCsv") String visibilityRolesCsv,
+            @Param("limit") int limit);
+
     /** 仅刷新页面元数据时间戳（受众变更等），不改变内容与 Lock Version。 */
     @Update("""
             UPDATE knowledge_article

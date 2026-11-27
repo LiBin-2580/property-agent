@@ -58,4 +58,13 @@ public interface AuditEventService {
      * @return 审计事件 ID
      */
     UUID appendIsolated(OperationsEvent event);
+
+    /**
+     * 统计当前可信双域内自 {@code since} 起指定 {@code action} 的审计记录数（只读）。
+     *
+     * <p>供无 Redis 限流（ADR-005，如 P018 Phase 2 检索调试沙盒）按双域口径查询近期调用频次。</p>
+     */
+    default long countRecentByAction(UUID tenantId, UUID communityId, String action, Instant since) {
+        return 0L;
+    }
 }
