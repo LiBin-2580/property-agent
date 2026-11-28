@@ -18,6 +18,7 @@ from agents.repair.nodes import (
     lookup_repair_wiki,
     normalize_input,
     query_work_order_context,
+    read_repair_images,
     request_approval,
     validate_decision_node,
 )
@@ -49,7 +50,11 @@ def build_repair_graph(
         return await lookup_repair_wiki(state, model_gateway, tool_executor)
 
     async def _classify_and_recommend(state: RepairState) -> dict[str, object]:
-        return await classify_and_recommend(state, model_gateway)
+        images = (
+            await read_repair_images(state, tool_executor)
+            if getattr(model_gateway, "repair_vision_enabled", False) is True else ()
+        )
+        return await classify_and_recommend(state, model_gateway, images)
 
     async def _classify_work_order(state: RepairState) -> dict[str, object]:
         return await classify_work_order(state, tool_executor)
@@ -95,8 +100,12 @@ def build_repair_graph(
     # 固定边：classify_and_recommend → validate_decision
     graph.add_edge("classify_and_recommend", "validate_decision")
 
-    # 固定边：validate_decision → classify_work_order（先分类记录）
-    graph.add_edge("validate_decision", "classify_work_order")
+    graph.add_conditional_edges(
+        "validate_decision",
+        lambda state: "finalize" if state.get("last_error_code") == "MODEL_CALL_FAILED"
+        else "classify_work_order",
+        {"classify_work_order": "classify_work_order", "finalize": "finalize"},
+    )
 
     # 条件边：classify_work_order → route_assignment_decision（再决定派单）
     graph.add_conditional_edges(
@@ -110,8 +119,13 @@ def build_repair_graph(
         },
     )
 
-    # 固定边：三个分支都到 finalize
-    graph.add_edge("auto_assign", "finalize")
+    # The Java gate may reject an assignment after the candidate's load changed.
+    graph.add_conditional_edges(
+        "auto_assign",
+        lambda state: "request_approval" if state.get("last_error_code") == "STATE_CONFLICT"
+        else "finalize",
+        {"request_approval": "request_approval", "finalize": "finalize"},
+    )
     graph.add_edge("request_approval", "finalize")
     graph.add_edge("create_human_task", "finalize")
 

@@ -1,7 +1,7 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.100
+  version: 1.1.101
   owner: 李彬
   reviewers:
     - 曾旭辉
@@ -61,7 +61,7 @@ x-p017-t041-phase1-design:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.100
+  version: 1.1.101
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -1993,6 +1993,54 @@ paths:
         '400': { $ref: '#/components/responses/ProblemResponse' }
         '404': { $ref: '#/components/responses/ProblemResponse' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /admin/accounts/{accountId}/repair-skill-profile:
+    parameters:
+      - name: accountId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getRepairerSkillProfile
+      tags: [admin-accounts]
+      summary: 查看维修技能档案
+      x-roles: [ROLE-001]
+      responses:
+        '200':
+          description: 当前维修技能档案
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RepairerSkillProfile' }
+        '404':
+          description: 账号或技能档案不可见
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+    put:
+      operationId: replaceRepairerSkillProfile
+      tags: [admin-accounts]
+      summary: 配置维修技能和在岗负荷
+      x-roles: [ROLE-001]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RepairerSkillProfile' }
+      responses:
+        '200':
+          description: 保存后的维修技能档案
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RepairerSkillProfile' }
+        '404':
+          description: 账号不可见或不是有效维修人员
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '422':
+          description: 技能档案不合法
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
   /admin/accounts/{accountId}/reset-password:
     post:
       operationId: resetInternalPassword
@@ -4867,6 +4915,32 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /owner/work-orders/{workOrderId}/attachments/complete:
+    post:
+      operationId: completeOwnerWorkOrderAttachments
+      tags: [owner-work-orders]
+      summary: 确认报修附件上传已结束
+      description: 报修时声明有待上传附件的业主结束上传。可提交部分成功的附件，空数组立即按文本处理；超时后完成信号不会重复触发分类。
+      x-roles: [ROLE-005]
+      parameters:
+        - { $ref: '#/components/parameters/WorkOrderIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OwnerWorkOrderAttachmentsCompleteRequest' }
+      responses:
+        '204': { description: 附件阶段已结束 }
+        '400':
+          description: 附件列表不合法
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '404':
+          description: 工单或附件不可见
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
   /charge-standards:
     get:
       operationId: listChargeStandards
@@ -7246,6 +7320,7 @@ paths:
               additionalProperties: false
               properties:
                 workOrderId: { type: string, format: uuid }
+                includeRepairImages: { type: boolean, default: false, description: 仅在部署授权与源工单绑定时返回图像 }
       responses:
         '200':
           description: 工单上下文
@@ -11150,6 +11225,17 @@ components:
         category: { type: string, maxLength: 64 }
         description: { type: string, minLength: 1, maxLength: 2000 }
         contactPhone: { type: string, pattern: '^1[3-9]\d{9}$' }
+        attachmentsPending: { type: boolean, default: false, description: 业主将继续上传本次报修图片 }
+    OwnerWorkOrderAttachmentsCompleteRequest:
+      type: object
+      required: [attachmentIds]
+      additionalProperties: false
+      properties:
+        attachmentIds:
+          type: array
+          maxItems: 9
+          uniqueItems: true
+          items: { type: string, format: uuid }
     OwnerWorkOrderResponse:
       type: object
       required: [id, unitId, status, createdAt]
@@ -12662,6 +12748,22 @@ components:
       properties:
         conversationId: { type: string, format: uuid }
         messageId: { type: string, format: uuid }
+    RepairSkill:
+      type: string
+      enum: [PLUMBING, ELECTRICAL, APPLIANCE, DECORATION, LOCK_HARDWARE, PUBLIC_FACILITY, GENERAL]
+    RepairerSkillProfile:
+      type: object
+      required: [primarySkill, secondarySkills, onDuty, maxActiveOrders]
+      additionalProperties: false
+      properties:
+        primarySkill: { $ref: '#/components/schemas/RepairSkill' }
+        secondarySkills:
+          type: array
+          maxItems: 6
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/RepairSkill' }
+        onDuty: { type: boolean }
+        maxActiveOrders: { type: integer, minimum: 1, maximum: 50 }
     WorkOrderContextResponse:
       type: object
       required: [workOrder, validCandidates]
@@ -12685,13 +12787,26 @@ components:
             version: { type: string }
         validCandidates:
           type: array
-          description: 有效维修人员候选（ACTIVE + ROLE-004）
+          description: 同小区有技能档案、在岗且尚有容量的 ACTIVE ROLE-004 候选
           items:
             type: object
-            required: [id, name]
+            required: [id, primarySkill, secondarySkills, activeOrders]
             properties:
               id: { type: string, format: uuid }
-              name: { type: string }
+              primarySkill: { $ref: '#/components/schemas/RepairSkill' }
+              secondarySkills:
+                type: array
+                items: { $ref: '#/components/schemas/RepairSkill' }
+              activeOrders: { type: integer, minimum: 0 }
+        repairImages:
+          type: array
+          maxItems: 2
+          items:
+            type: object
+            required: [mediaType, base64Data]
+            properties:
+              mediaType: { type: string, const: image/jpeg }
+              base64Data: { type: string, contentEncoding: base64, maxLength: 699052 }
         rejectedRepairerIds:
           type: array
           description: 历史拒单人员 ID 列表

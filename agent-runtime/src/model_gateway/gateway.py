@@ -10,8 +10,14 @@ from model_gateway.staff_templates import ApprovedCompletion
 
 class ModelGateway:
     def __init__(self, client: ModelGatewayClient, catalog: ModelCatalog) -> None:
+        self._client = client
         self._adapter = OpenAICompatibleAdapter(client, catalog)
         self._catalog = catalog
+
+    @property
+    def repair_vision_enabled(self) -> bool:
+        entry = self._catalog.find(self._client.deployed_model)
+        return self._client.repair_vision_enabled and entry is not None and entry.state == "ACTIVE"
 
     async def chat_structured(
         self,
@@ -22,6 +28,8 @@ class ModelGateway:
         attempt_timeout: float | None = None,
     ) -> ChatCompletionResponse:
         """Existing three business graphs keep the deployment's immutable default binding."""
+        if request.images and not self.repair_vision_enabled:
+            raise ModelGatewayError(ErrorCategory.INVALID_REQUEST, "Repair vision is not available")
         return await self._adapter.complete_structured(
             request, agent_run_id=agent_run_id, max_retries=max_retries,
             attempt_timeout=attempt_timeout,

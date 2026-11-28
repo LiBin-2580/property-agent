@@ -39,3 +39,4 @@ class WorkOrderDecisionSchemaV1(BaseModel):
     recommendationReason: str = Field(max_length=500, description="推荐理由")
     assignmentDecision: AssignmentDecision = Field(description="派单决策")
     confidence: float = Field(ge=0.0, le=1.0, description="置信度 0~1")
+    evidenceConflict: bool | None = Field(default=None, strict=True)

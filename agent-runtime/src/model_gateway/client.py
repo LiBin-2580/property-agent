@@ -85,6 +85,9 @@ class ModelGatewayError(RuntimeError):
 class StructuredGateway(Protocol):
     """Compatible business-graph surface during rollout and rollback."""
 
+    @property
+    def repair_vision_enabled(self) -> bool: ...
+
     async def chat_structured(
         self, request: StructuredRequest, *, agent_run_id: str = "",
         max_retries: int | None = None, attempt_timeout: float | None = None,
@@ -120,6 +123,7 @@ class ModelGatewayClient:
         curation_rate_limit_refill: float = 1.0,
         circuit_failure_threshold: int = 5,
         circuit_recovery_timeout: float = 30.0,
+        repair_vision_enabled: bool = False,
     ) -> None:
         resolved_base_url = base_url
         resolved_model = model
@@ -132,6 +136,9 @@ class ModelGatewayClient:
         self._base_url = resolved_base_url.rstrip("/")
         self._api_key = api_key.strip() if api_key else None
         self._model = resolved_model
+        self._repair_vision_enabled = (
+            repair_vision_enabled is True and resolved_model == "deepseek-flash"
+        )
         self._timeout = timeout
         self._max_retries = max_retries
 
@@ -168,6 +175,10 @@ class ModelGatewayClient:
     @property
     def curation_policy(self) -> CurationPolicy:
         return CurationPolicy(self._curation_bucket, self._curation_circuit)
+
+    @property
+    def repair_vision_enabled(self) -> bool:
+        return self._repair_vision_enabled
 
     async def chat_structured(
         self,
@@ -214,6 +225,21 @@ class ModelGatewayClient:
 
     def _structured_payload(self, request: StructuredRequest) -> bytes:
         payload = request.model_dump(exclude_none=True)
+        if request.images:
+            if not self.repair_vision_enabled:
+                raise ModelGatewayError(
+                    ErrorCategory.INVALID_REQUEST, "Repair vision is not enabled",
+                )
+            parts: list[dict[str, object]] = [
+                {"type": "text", "text": request.messages[-1].content},
+            ]
+            parts.extend(
+                {"type": "image_url", "image_url": {
+                    "url": f"data:{image.media_type};base64,{image.base64_data}", "detail": "low",
+                }}
+                for image in request.images
+            )
+            payload["messages"][-1] = {"role": "user", "content": parts}
         payload["model"] = self._model
         payload["thinking"] = {"type": "disabled"}
         return json.dumps(payload, ensure_ascii=False, allow_nan=False).encode()

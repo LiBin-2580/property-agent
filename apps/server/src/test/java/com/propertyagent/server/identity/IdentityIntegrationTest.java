@@ -116,6 +116,7 @@ class IdentityIntegrationTest {
     void seedAdminAccount() {
         seedJdbc.execute("TRUNCATE TABLE audit_event CASCADE");
         seedJdbc.update("DELETE FROM role_assignment");
+        seedJdbc.update("DELETE FROM repairer_skill_profile");
         seedJdbc.update("DELETE FROM internal_account");
         seedJdbc.update("DELETE FROM spring_session_attributes");
         seedJdbc.update("DELETE FROM spring_session");
@@ -296,6 +297,53 @@ class IdentityIntegrationTest {
         mockMvc.perform(get(path).with(withXsrf(otherAdmin)).param("role", "ROLE-004").param("status", "ACTIVE"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].id").value(candidate));
+    }
+
+    @Test
+    void managerCanSaveOnlyScopedActiveRepairerSkills() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        String repairer = createAccount(admin, "skills-repairer", "SkillsRepairer@2026", List.of("ROLE-004"));
+        Auth repairerSession = authenticate("skills-repairer", "SkillsRepairer@2026");
+        String path = "/api/v1/admin/accounts/" + repairer + "/repair-skill-profile";
+        String profile = """
+                {"primarySkill":"PLUMBING","secondarySkills":["APPLIANCE"],"onDuty":true,"maxActiveOrders":3}
+                """;
+        mockMvc.perform(get(path).with(withXsrf(admin))).andExpect(status().isNotFound());
+        mockMvc.perform(put(path).with(withXsrf(repairerSession))
+                        .contentType(MediaType.APPLICATION_JSON).content(profile))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put(path).with(withXsrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON).content(profile))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.primarySkill").value("PLUMBING"));
+        mockMvc.perform(get(path).with(withXsrf(admin)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.secondarySkills[0]").value("APPLIANCE"))
+                .andExpect(jsonPath("$.onDuty").value(true)).andExpect(jsonPath("$.maxActiveOrders").value(3));
+        mockMvc.perform(put(path).with(withXsrf(admin)).contentType(MediaType.APPLICATION_JSON)
+                        .content(profile.replace("[\"APPLIANCE\"]", "[\"PLUMBING\"]")))
+                .andExpect(status().isUnprocessableEntity());
+        mockMvc.perform(put(path).with(withXsrf(admin)).contentType(MediaType.APPLICATION_JSON)
+                        .content(profile.replace("\"maxActiveOrders\":3", "\"maxActiveOrders\":0")))
+                .andExpect(status().isBadRequest());
+
+        var unrelatedCommunity = UUID.randomUUID();
+        var unavailableAccount = UUID.randomUUID();
+        UUID tenant = UUID.fromString(SEED_TENANT_ID);
+        seedJdbc.update("INSERT INTO community(id,tenant_id,name,status) VALUES(?,?,?,'INACTIVE')",
+                unrelatedCommunity, tenant, "独立技能测试小区");
+        seedJdbc.update("""
+                INSERT INTO internal_account (id, tenant_id, community_id, username, display_name,
+                    password_hash, status, version)
+                VALUES (?, ?, ?, 'skills-other-scope', '其他小区维修人员', 'fixture', 'ACTIVE', 0)
+                """, unavailableAccount, tenant, unrelatedCommunity);
+        seedJdbc.update("INSERT INTO role_assignment (id, account_id, tenant_id, role) VALUES(?,?,?,'ROLE-004')",
+                UUID.randomUUID(), unavailableAccount, tenant);
+        String otherPath = "/api/v1/admin/accounts/" + unavailableAccount + "/repair-skill-profile";
+        mockMvc.perform(put(otherPath).with(withXsrf(admin)).contentType(MediaType.APPLICATION_JSON)
+                        .content(profile))
+                .andExpect(status().isNotFound());
+
+        disableAccount(admin, repairer);
+        mockMvc.perform(get(path).with(withXsrf(admin))).andExpect(status().isNotFound());
     }
 
     // ---------- 停用撤销会话（BR-005） ----------

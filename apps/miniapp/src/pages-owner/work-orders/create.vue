@@ -3,6 +3,7 @@ import { onShow } from '@dcloudio/uni-app'
 import { computed, ref } from 'vue'
 
 import {
+  completeOwnerWorkOrderAttachments,
   createOwnerWorkOrder,
   uploadOwnerWorkOrderImages,
 } from '@/api/ownerApi'
@@ -66,11 +67,14 @@ function removeImage(index: number): void {
 }
 
 async function submit(): Promise<void> {
+  if (submitting.value) return
+  const selectedImages = [...images.value]
   const body = {
     unitId: selectedUnit.value?.unitId ?? '',
     category: category.value.trim() || undefined,
     description: description.value.trim(),
     contactPhone: contactPhone.value.trim(),
+    attachmentsPending: selectedImages.length ? true : undefined,
   }
   const validation = validateOwnerWorkOrderDraft(body)
   if (validation) {
@@ -82,15 +86,30 @@ async function submit(): Promise<void> {
   try {
     const created = await createOwnerWorkOrder(body, submissionKey.value)
     let attachmentFailed = false
-    if (images.value.length) {
+    let completionFailed = false
+    if (selectedImages.length) {
+      const attachmentIds: string[] = []
+      for (const image of selectedImages) {
+        try {
+          const files = await uploadOwnerWorkOrderImages(created.id, [image.path])
+          if (files.length) attachmentIds.push(...files.map((file) => file.fileId))
+          else attachmentFailed = true
+        } catch {
+          attachmentFailed = true
+        }
+      }
       try {
-        await uploadOwnerWorkOrderImages(created.id, images.value.map((image) => image.path))
+        await completeOwnerWorkOrderAttachments(created.id, { attachmentIds })
       } catch {
-        attachmentFailed = true
+        completionFailed = true
       }
     }
-    if (attachmentFailed) {
-      await uni.showModal({ title: '报修已创建', content: '工单已创建，但部分附件上传失败。请在详情页补充材料。', showCancel: false })
+    if (attachmentFailed || completionFailed) {
+      const issues = [
+        attachmentFailed ? '部分图片未上传成功，可在详情页查看已保存的附件。' : '',
+        completionFailed ? '附件状态未确认，系统稍后会处理工单。' : '',
+      ]
+      await uni.showModal({ title: '报修已创建', content: issues.join(''), showCancel: false })
     } else {
       uni.showToast({ title: '报修已提交', icon: 'success' })
     }

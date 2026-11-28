@@ -75,7 +75,7 @@ related_documents:
 
 ## 计划归档状态
 
-当前无活跃计划；以下为 P017/P018 归档索引与历史状态。
+当前活跃计划为[维修图文分类与技能派单](plans/active/p018-repair-vision-and-skills.md)。以下为 P017/P018 Wiki 归档索引与历史状态。
 
 [P017 T04.1 三期实施计划](plans/completed/p017-t041-full-delivery.md)登记 V42～V44 已有基线；P017 会话历史/流/反馈占用 V45～V47，P017-T08 占用 V48（`loop_roles`）。合入前复核目标主线对同一版本号的占用。
 

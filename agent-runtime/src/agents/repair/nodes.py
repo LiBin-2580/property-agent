@@ -7,14 +7,19 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
+
 from agents.internal_wiki import lookup_internal_wiki
+from agents.repair.routing import LEAK_GROWING, leak_status_clue
 from agents.repair.schemas import AssignmentDecision, WorkOrderDecisionSchemaV1
 from agents.repair.state import RepairState
-from model_gateway.client import StructuredGateway
+from model_gateway.client import ModelGatewayError, StructuredGateway
+from model_gateway.schemas import InlineImage, ModelMessage, StructuredRequest
 from tool_client.schemas import (
     AgentAutoAssignRequest,
     AgentClassifyWorkOrderRequest,
@@ -28,13 +33,70 @@ logger = logging.getLogger("repair.nodes")
 
 PROMPT_VERSION = "wo-v2"
 SCHEMA_VERSION = "agent-output-schema-v1"
-_MAX_DESCRIPTION_CHARS = 1000
 _REPAIR_PROMPT_PATH = Path(__file__).parent / "prompts" / "wo-v2.txt"
 
 
 @lru_cache(maxsize=2)
 def _repair_system_prompt() -> str:
     return _REPAIR_PROMPT_PATH.read_text(encoding="utf-8")
+
+REPAIR_CATEGORIES = frozenset({
+    "PLUMBING", "ELECTRICAL", "APPLIANCE", "DECORATION", "LOCK_HARDWARE",
+    "PUBLIC_FACILITY", "GENERAL",
+})
+
+# Only publish controlled fault terms, never arbitrary text from a homeowner.
+FAULT_TERMS = (
+    "水龙头", "水管", "下水道", "地漏", "马桶", "暖气", "渗水", "漏水", "堵塞",
+    "配电箱", "插座", "跳闸", "照明", "灯不亮", "停电", "烧焦",
+    "空调", "热水器", "冰箱", "洗衣机", "油烟机", "不制冷", "报错",
+    "墙皮", "发霉", "瓷砖", "吊顶", "门窗", "脱落", "变形",
+    "门禁", "门锁", "卡死", "合页", "闭门器",
+    "健身器材", "道闸", "路灯", "护栏", "绿化",
+    "滴漏", "滴水", "阀芯", "积水", "爆管", "燃气泄漏", "燃气", "电梯", "消防",
+    "触电", "烟雾", "火灾", "裂缝", "水淹",
+)
+
+
+_NEGATED_PREFIX = re.compile(r"(?:没有|并未|从未|不是|未|无|没|不)(?:出现|发生|发现)?\s*$")
+
+
+def fault_clues(description: str) -> str:
+    terms = []
+    for term in FAULT_TERMS:
+        for match in re.finditer(term, description):
+            prefix = description[max(0, match.start() - 9):match.start()]
+            if not _NEGATED_PREFIX.search(prefix):
+                terms.append(term)
+                break
+    water_status = leak_status_clue(description)
+    if water_status:
+        terms.append(water_status)
+    return "、".join(terms)
+
+
+async def read_repair_images(
+    state: RepairState, tool_executor: ToolExecutor,
+) -> tuple[InlineImage, ...]:
+    request = WorkOrderContextQueryRequest(
+        workOrderId=state.get("work_order_id", ""), includeRepairImages=True,
+    )
+    try:
+        result = await tool_executor.query_work_order_context(
+            request, agent_run_id=state.get("agent_run_id", ""),
+        )
+        if result.outcome.value != "EXECUTED":
+            return ()
+        images = (result.result or {}).get("repairImages", [])
+        if not isinstance(images, list):
+            return ()
+        return tuple(
+            InlineImage(media_type=item["mediaType"], base64_data=item["base64Data"])
+            for item in images[:2]
+        )
+    except (KeyError, TypeError, ValueError):
+        logger.warning("repair_attachment_response_invalid")
+        return ()
 
 
 async def normalize_input(state: RepairState) -> dict[str, Any]:
@@ -109,7 +171,7 @@ async def lookup_repair_wiki(
     """P018 Phase 3：3.0 秒软超时单步检索 REPAIR 受众 Wiki，失败静默降级不阻断派单。"""
     query_parts = [
         str(state.get("work_order_no", "")),
-        str(state.get("work_order_description", "")),
+        fault_clues(state.get("work_order_description", "")),
     ]
     query_text = " ".join(part for part in query_parts if part).strip() or "物业报修工单"
     lookup = await lookup_internal_wiki(
@@ -132,16 +194,19 @@ async def lookup_repair_wiki(
 async def classify_and_recommend(
     state: RepairState,
     model_gateway: StructuredGateway,
+    images: tuple[InlineImage, ...] = (),
 ) -> dict[str, Any]:
     """调用模型进行分类和推荐（wo-v2 Prompt，修复 description 透传并隔离注入 REPAIR Wiki）。"""
     logger.info("classify_and_recommend work_order_id=%s", state.get("work_order_id"))
 
     system_prompt = _repair_system_prompt()
 
+    candidates = state.get("valid_candidates", [])
+    clues = fault_clues(state.get("work_order_description", ""))
     user_payload = json.dumps(
         {
             "workOrderNo": state.get("work_order_no", ""),
-            "description": str(state.get("work_order_description", ""))[:_MAX_DESCRIPTION_CHARS],
+            "description": clues,
             "status": state.get("work_order_status", ""),
             "validCandidates": state.get("valid_candidates", []),
             "rejectedRepairerIds": state.get("rejected_repairer_ids", []),
@@ -150,44 +215,77 @@ async def classify_and_recommend(
         ensure_ascii=False,
     )
 
-    try:
-        from model_gateway.schemas import ModelMessage, StructuredRequest
+    call_count = state.get("model_call_count", 0)
+    for photo_input in (images, ()) if images else ((),):
+        try:
+            request = StructuredRequest(
+                messages=[
+                    ModelMessage(role="system", content=system_prompt),
+                    ModelMessage(role="user", content=user_payload),
+                ],
+                images=photo_input,
+                prompt_version=PROMPT_VERSION,
+                schema_version=SCHEMA_VERSION,
+            )
+            call_count += 1
+            agent_run_id = state.get("agent_run_id", "")
+            if images:
+                response = await model_gateway.chat_structured(
+                    request, agent_run_id=agent_run_id, max_retries=0,
+                )
+            else:
+                response = await model_gateway.chat_structured(request, agent_run_id=agent_run_id)
+            output = WorkOrderDecisionSchemaV1.model_validate(json.loads(response.content))
+        except (ModelGatewayError, TimeoutError, ValidationError, json.JSONDecodeError) as exc:
+            failure = (
+                exc.category.value if isinstance(exc, ModelGatewayError) else type(exc).__name__
+            )
+            logger.warning(
+                "repair_classification_unavailable image=%s code=%s", bool(photo_input), failure,
+            )
+            continue
 
-        request = StructuredRequest(
-            messages=[
-                ModelMessage(role="system", content=system_prompt),
-                ModelMessage(role="user", content=user_payload),
-            ],
-            prompt_version=PROMPT_VERSION,
-            schema_version=SCHEMA_VERSION,
-        )
-
-        response = await model_gateway.chat_structured(
-            request,
-            agent_run_id=state.get("agent_run_id", ""),
-        )
-
-        parsed = json.loads(response.content)
-        output = WorkOrderDecisionSchemaV1(**parsed)
-
+        decision = output.assignmentDecision
+        risk_level = output.riskLevel.value
+        confidence = output.confidence
+        category = output.category
+        reason = output.recommendationReason
+        l3_reason = output.l3Reason or ""
+        recommended_id = output.recommendedRepairerId or ""
+        if category not in REPAIR_CATEGORIES:
+            category = "GENERAL"
+            confidence = min(confidence, 0.84)
+            if risk_level != "L3_RISK":
+                decision = AssignmentDecision.REQUEST_APPROVAL
+        if not photo_input and not clues and risk_level != "L3_RISK":
+            confidence = min(confidence, 0.84)
+            decision = AssignmentDecision.REQUEST_APPROVAL
+        if photo_input:
+            # Avoid persisting free-form details extracted from the image.
+            if not any(candidate.get("id") == recommended_id for candidate in candidates):
+                recommended_id = ""
+            reason = "根据可见故障线索生成分类建议"
+            l3_reason = "报修照片疑似存在高危故障，需人工核实" if risk_level == "L3_RISK" else ""
+            if output.evidenceConflict is not False and risk_level != "L3_RISK":
+                decision = AssignmentDecision.REQUEST_APPROVAL
+                confidence = min(confidence, 0.84)
+                reason = "图文线索冲突或不足，需经理核实"
         return {
-            "category": output.category,
-            "risk_level": output.riskLevel.value,
-            "l3_reason": output.l3Reason or "",
-            "recommended_repairer_id": output.recommendedRepairerId or "",
-            "recommendation_reason": output.recommendationReason,
-            "assignment_decision": output.assignmentDecision.value,
-            "confidence": output.confidence,
-            "model_call_count": state.get("model_call_count", 0) + 1,
+            "category": category,
+            "risk_level": risk_level,
+            "l3_reason": l3_reason,
+            "recommended_repairer_id": recommended_id,
+            "recommendation_reason": reason,
+            "assignment_decision": decision.value,
+            "confidence": confidence,
+            "model_call_count": call_count,
             "current_node": "classify_and_recommend",
         }
-
-    except Exception as ex:
-        logger.warning("classify_and_recommend_failed error=%s", ex)
-        return {
-            "last_error_code": "MODEL_CALL_FAILED",
-            "current_node": "classify_and_recommend",
-        }
+    return {
+        "last_error_code": "MODEL_CALL_FAILED",
+        "model_call_count": call_count,
+        "current_node": "classify_and_recommend",
+    }
 
 
 async def validate_decision_node(state: RepairState) -> dict[str, Any]:
@@ -213,16 +311,29 @@ async def validate_decision_node(state: RepairState) -> dict[str, Any]:
     # L3 安全网：对工单描述执行确定性关键词匹配
     description = state.get("work_order_description", "")
     is_l3, matched_keyword = check_l3_risk(description)
-    if is_l3:
-        logger.warning(
-            "l3_safety_net_hit keyword=%s work_order_id=%s",
-            matched_keyword,
-            state.get("work_order_id"),
-        )
+    if is_l3 or state.get("work_order_risk_level") == "L3_RISK" or risk_level == "L3_RISK":
         risk_level = "L3_RISK"
         assignment_decision = "HUMAN_TASK"
         if not l3_reason:
-            l3_reason = f"L3 安全网命中关键词: {matched_keyword}"
+            l3_reason = (
+                f"L3 安全网命中关键词: {matched_keyword}"
+                if matched_keyword else "高风险报修需人工核实"
+            )
+
+    if risk_level != "L3_RISK" and leak_status_clue(description) == LEAK_GROWING:
+        risk_level = "EMERGENCY"
+        assignment_decision = "REQUEST_APPROVAL"
+
+    if state.get("last_error_code") == "MODEL_CALL_FAILED" and risk_level == "L3_RISK":
+        return {
+            "category": "GENERAL",
+            "risk_level": risk_level,
+            "l3_reason": l3_reason,
+            "assignment_decision": AssignmentDecision.HUMAN_TASK.value,
+            "confidence": 0.0,
+            "last_error_code": "",
+            "current_node": "validate_decision",
+        }
 
     is_valid, error_reason = validate_decision(
         category, risk_level, assignment_decision,

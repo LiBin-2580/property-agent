@@ -175,6 +175,11 @@ class OpenAICompatibleAdapter:
         attempt_timeout: float | None = None,
     ) -> ChatCompletionResponse:
         """Preserve the deployed business binding, reply DTO and retry budget at the boundary."""
+        if request.images:
+            return await self._client.chat_structured(
+                request, agent_run_id=agent_run_id, max_retries=max_retries,
+                attempt_timeout=attempt_timeout,
+            )
         prompt = CompletionPrompt(
             messages=tuple(request.messages),
             response_format=cast(Literal["json_object", "text"], request.response_format.type),

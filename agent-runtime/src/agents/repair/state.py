@@ -8,6 +8,13 @@ from __future__ import annotations
 from typing import TypedDict
 
 
+class RepairCandidate(TypedDict, total=False):
+    id: str
+    primarySkill: str
+    secondarySkills: list[str]
+    activeOrders: int
+
+
 class RepairState(TypedDict, total=False):
     """维修 Agent Subgraph 状态。
 
@@ -30,7 +37,7 @@ class RepairState(TypedDict, total=False):
     work_order_version: str  # 工单版本号（乐观锁）
     work_order_no: str  # 工单号
     work_order_description: str  # 工单描述（L3 安全网关键词匹配用）
-    valid_candidates: list[dict[str, str]]  # [{id, name}] 有效维修人员
+    valid_candidates: list[RepairCandidate]
     rejected_repairer_ids: list[str]  # 历史拒单维修人员 ID
 
     # 模型决策输出

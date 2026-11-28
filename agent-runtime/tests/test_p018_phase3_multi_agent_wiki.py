@@ -207,7 +207,7 @@ async def test_internal_wiki_rejects_hallucinated_page_id_from_prompt_injection(
 
 
 @pytest.mark.asyncio
-async def test_repair_graph_passes_real_description_and_preserves_l3_guard() -> None:
+async def test_repair_graph_passes_bounded_clues_and_preserves_l3_guard() -> None:
     page_id = "22222222-2222-2222-2222-222222222222"
     seen_requests: list[Any] = []
 
@@ -243,7 +243,7 @@ async def test_repair_graph_passes_real_description_and_preserves_l3_guard() -> 
                     "status": "PENDING_ASSIGNMENT",
                     "riskLevel": "NORMAL",
                     "version": 1,
-                    "description": "3号楼201厨房闻到浓烈燃气泄漏气味",
+                    "description": "PRIVATE-OWNED-FIXTURE，3号楼201厨房闻到浓烈燃气泄漏气味",
                 },
                 "validCandidates": [{"id": "rep-1", "name": "张师傅"}],
                 "rejectedRepairerIds": [],
@@ -274,10 +274,14 @@ async def test_repair_graph_passes_real_description_and_preserves_l3_guard() -> 
 
     assert result["wiki_outcome"] == "HIT"
     assert result["wiki_page_ids"] == [page_id]
-    # 确认真实 description 已修复透传进入 wo-v2 模型输入，而非旧版硬编码空串
+    # 分类与 Wiki 导航使用受控故障词，并保留燃气高危线索。
+    nav_req = next(r for r in seen_requests if r.prompt_version == "internal-wiki-nav-v1")
+    assert any("燃气泄漏" in msg.content for msg in nav_req.messages)
+    assert all("PRIVATE-OWNED-FIXTURE" not in msg.content for msg in nav_req.messages)
     wo_req = next(r for r in seen_requests if r.prompt_version == "wo-v2")
     wo_user = json.loads(wo_req.messages[1].content)
     assert "燃气泄漏" in wo_user["description"]
+    assert "PRIVATE-OWNED-FIXTURE" not in wo_user["description"]
     assert len(wo_user["wikiReferencePages"]) == 1
     # 确定性 L3 安全网不可被 Wiki 覆盖：必须强转 L3_RISK + HUMAN_TASK，禁止 auto_assign
     assert result["risk_level"] == "L3_RISK"

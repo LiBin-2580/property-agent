@@ -5,13 +5,16 @@ import {
   createInternalAccount,
   disableInternalAccount,
   enableInternalAccount,
+  getRepairerSkillProfile,
   listAuditEvents,
   listInternalAccounts,
+  replaceRepairerSkillProfile,
   resetInternalPassword,
   updateInternalAccount,
   type AccountStatus,
   type AuditEventResponse,
   type InternalAccountResponse,
+  type RepairSkill,
   type Role,
 } from '@property-agent/api-client'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
@@ -41,6 +44,76 @@ const ACCOUNT_CHANGE_LABEL: Record<(typeof ACCOUNT_CHANGE_ACTIONS)[number], stri
   INTERNAL_ACCOUNT_DISABLED: '停用账号',
   INTERNAL_PASSWORD_RESET: '管理员重置密码',
   INTERNAL_PASSWORD_CHANGED: '本人修改密码',
+}
+
+const REPAIR_SKILL_LABELS: Record<RepairSkill, string> = {
+  PLUMBING: '给排水',
+  ELECTRICAL: '电气照明',
+  APPLIANCE: '家用电器',
+  DECORATION: '装修门窗',
+  LOCK_HARDWARE: '门锁门禁',
+  PUBLIC_FACILITY: '公共设施',
+  GENERAL: '综合维修',
+}
+const skillDialog = ref(false)
+const skillTarget = ref<InternalAccountResponse | null>(null)
+const skillLoading = ref(false)
+const skillSaving = ref(false)
+const skillError = ref('')
+const skillForm = reactive({
+  primarySkill: undefined as RepairSkill | undefined,
+  secondarySkills: [] as RepairSkill[],
+  onDuty: false,
+  maxActiveOrders: 5 as number | undefined,
+})
+let skillRequest = 0
+
+async function openSkillProfile(account: InternalAccountResponse) {
+  const request = ++skillRequest
+  skillTarget.value = account
+  skillDialog.value = true
+  skillLoading.value = true
+  skillError.value = ''
+  Object.assign(skillForm, {
+    primarySkill: undefined, secondarySkills: [], onDuty: false, maxActiveOrders: 5,
+  })
+  try {
+    const { data, response } = await getRepairerSkillProfile({
+      path: { accountId: account.id },
+      throwOnError: false,
+    })
+    if (request !== skillRequest) return
+    if (data) Object.assign(skillForm, data)
+    else if (response?.status !== 404) skillError.value = '维修技能档案加载失败'
+  } catch {
+    if (request === skillRequest) skillError.value = '维修技能档案加载失败'
+  } finally {
+    if (request === skillRequest) skillLoading.value = false
+  }
+}
+
+async function saveSkillProfile() {
+  const account = skillTarget.value
+  const { primarySkill, secondarySkills, onDuty, maxActiveOrders } = skillForm
+  if (!account || !primarySkill || !maxActiveOrders || skillSaving.value) return
+  skillSaving.value = true
+  skillError.value = ''
+  try {
+    const { data } = await replaceRepairerSkillProfile({
+      path: { accountId: account.id },
+      body: {
+        primarySkill, secondarySkills: secondarySkills.filter((skill) => skill !== primarySkill),
+        onDuty, maxActiveOrders,
+      },
+    })
+    if (!data) throw new Error('保存失败')
+    skillDialog.value = false
+    ElMessage.success('维修技能档案已保存')
+  } catch {
+    skillError.value = '保存失败，请确认账号仍启用后重试'
+  } finally {
+    skillSaving.value = false
+  }
 }
 
 const loading = ref(false)
@@ -365,10 +438,15 @@ onMounted(() => {
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" min-width="300">
+            <el-table-column label="操作" min-width="340">
               <template #default="{ row }">
                 <el-button size="small" @click="openLoginHistory(asAccount(row))">操作历史</el-button>
                 <el-button size="small" @click="openEdit(asAccount(row))">编辑</el-button>
+                <el-button
+                  v-if="row.status === 'ACTIVE' && asAccount(row).roles.includes('ROLE-004')"
+                  size="small"
+                  @click="openSkillProfile(asAccount(row))"
+                >维修技能</el-button>
                 <el-button size="small" @click="confirmReset(asAccount(row))">重置密码</el-button>
                 <el-button
                   v-if="row.status === 'ACTIVE'"
@@ -474,10 +552,66 @@ onMounted(() => {
         <el-button type="primary" :loading="submitting" @click="submitForm">保存</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog
+      v-model="skillDialog"
+      :title="skillTarget ? `维修技能 · ${skillTarget.displayName}` : '维修技能'"
+      width="min(480px, 94vw)"
+      :close-on-click-modal="!skillSaving"
+      :close-on-press-escape="!skillSaving"
+      :show-close="!skillSaving"
+    >
+      <el-skeleton v-if="skillLoading" :rows="4" animated />
+      <template v-else>
+        <el-alert v-if="skillError" :title="skillError" type="error" :closable="false" show-icon />
+        <el-button
+          v-if="skillError === '维修技能档案加载失败' && skillTarget"
+          text
+          @click="openSkillProfile(skillTarget)"
+        >重新加载</el-button>
+        <el-form v-else :model="skillForm" label-position="top" :disabled="skillSaving">
+          <el-form-item label="主专长" required>
+            <el-select v-model="skillForm.primarySkill" placeholder="选择一项" class="skill-select">
+              <el-option v-for="(label, code) in REPAIR_SKILL_LABELS" :key="code" :label="label" :value="code" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="辅专长">
+            <el-select v-model="skillForm.secondarySkills" multiple placeholder="可选多项" class="skill-select">
+              <el-option
+                v-for="(label, code) in REPAIR_SKILL_LABELS"
+                :key="code"
+                :label="label"
+                :value="code"
+                :disabled="code === skillForm.primarySkill"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="最大在手工单数" required>
+            <el-input-number v-model="skillForm.maxActiveOrders" :min="1" :max="50" :precision="0" />
+          </el-form-item>
+          <el-form-item label="参与自动推荐">
+            <el-switch v-model="skillForm.onDuty" active-text="在岗" inactive-text="停派" />
+          </el-form-item>
+        </el-form>
+      </template>
+      <template #footer>
+        <el-button :disabled="skillSaving" @click="skillDialog = false">取消</el-button>
+        <el-button
+          type="primary"
+          :loading="skillSaving"
+          :disabled="skillLoading || skillError === '维修技能档案加载失败' || !skillForm.primarySkill || !skillForm.maxActiveOrders"
+          @click="saveSkillProfile"
+        >保存技能档案</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <style scoped>
+.skill-select {
+  width: 100%;
+}
+
 .page-heading {
   display: flex;
   align-items: flex-start;

@@ -1,5 +1,8 @@
 package com.propertyagent.server.workorder.api;
 
+import org.springframework.lang.Nullable;
+
+import java.time.Instant;
 import java.util.UUID;
 
 /**
@@ -11,6 +14,10 @@ public record WorkOrderCreatedEvent(
         UUID tenantId,
         UUID communityId,
         UUID workOrderId,
-        String no
+        String no,
+        @Nullable Instant attachmentDeadline
 ) {
+    public WorkOrderCreatedEvent(UUID tenantId, UUID communityId, UUID workOrderId, String no) {
+        this(tenantId, communityId, workOrderId, no, null);
+    }
 }
