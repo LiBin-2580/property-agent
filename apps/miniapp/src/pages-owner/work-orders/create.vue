@@ -106,7 +106,7 @@ async function submit(): Promise<void> {
     }
     if (attachmentFailed || completionFailed) {
       const issues = [
-        attachmentFailed ? '部分附件上传失败，可到详情页补传。' : '',
+        attachmentFailed ? '部分图片未上传成功，可在详情页查看已保存的附件。' : '',
         completionFailed ? '附件状态未确认，系统稍后会处理工单。' : '',
       ]
       await uni.showModal({ title: '报修已创建', content: issues.join(''), showCancel: false })
