@@ -434,7 +434,15 @@ def test_stop_keeps_already_completed_steps_without_publishing_late_answer(real_
     )
     assert send(client, "POST", PATH, turn).status_code == 202
     key = turn["turnId"]
-    before = poll_until(client, key, lambda p: len(wire) == 2).json()
+    before = poll_until(
+        client,
+        key,
+        lambda p: (
+            len(wire) == 2
+            and len(p.get("steps", [])) >= 1
+            and len(p.get("modelCallRecords", [])) >= 1
+        ),
+    ).json()
     assert len(before["steps"]) == len(before["modelCallRecords"]) == 1
     assert send(client, "POST", f"{PATH}/{key}/stop").status_code == 204
     result = terminal(client, key).json()
