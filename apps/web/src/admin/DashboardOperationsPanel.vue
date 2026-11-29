@@ -3,6 +3,8 @@ import { getDashboardOperations, type DashboardOperations } from '@property-agen
 import { requireApiData } from '@/shared/api/errors'
 import { useScopedOverview } from './useScopedOverview'
 
+defineProps<{ activityOnly?: boolean }>()
+
 const facts: Record<DashboardOperations['facts'][number]['metric'], string> = {
   PENDING_WORK_ITEMS: '我的待办',
   OVERDUE_WORK_ORDERS: '超时工单',
@@ -93,8 +95,8 @@ function timeLabel(value: string) {
       {{ snapshot ? '运营概览刷新失败，以下为上次更新的数据。' : '运营概览暂不可用，可以刷新重试。' }}
     </p>
     <p v-else-if="!snapshot" class="overview-message" role="status">正在加载运营概览…</p>
-    <div v-if="snapshot" class="overview-body">
-      <section class="facts-pane" aria-labelledby="dashboard-operations-facts">
+    <div v-if="snapshot" class="overview-body" :class="{ 'is-activity-only': activityOnly }">
+      <section v-if="!activityOnly" class="facts-pane" aria-labelledby="dashboard-operations-facts">
         <div class="pane-heading">
           <h3 id="dashboard-operations-facts">事实摘要</h3>
           <span class="health-status" :data-health="snapshot.health">{{ healthLabels[snapshot.health] }}</span>
@@ -171,6 +173,17 @@ h3 {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--spacing-5);
   padding-top: var(--spacing-4);
+}
+
+.overview-body.is-activity-only {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.is-activity-only .activity-pane {
+  padding-top: 0;
+  padding-left: 0;
+  border-top: 0;
+  border-left: 0;
 }
 
 .activity-pane {

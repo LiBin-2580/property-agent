@@ -28,8 +28,8 @@ defineEmits<{
   color: var(--pa-text-muted);
 }
 
-.state-icon { font-size: 58rpx; font-weight: 700; }
+.state-icon { font-size: 58rpx; font-weight: 600; }
 .state-message { margin-top: 16rpx; font-size: 27rpx; text-align: center; }
-.retry-button { min-width: 220rpx; margin-top: 24rpx; color: #fff; background: var(--pa-primary); }
+.retry-button { min-width: 220rpx; margin-top: 24rpx; color: var(--pa-surface); background: var(--pa-primary); }
 .page-state.error .state-icon { color: var(--pa-danger); }
 </style>

@@ -10,7 +10,7 @@
       "path": "pages/poc/index",
       "style": {
         "navigationBarTitleText": "认证验证",
-        "navigationBarBackgroundColor": "#2563eb",
+        "navigationBarBackgroundColor": "#19312f",
         "navigationBarTextStyle": "white"
       }
     }
@@ -41,8 +41,8 @@
   ],
   "globalStyle": {
     "navigationBarTextStyle": "black",
-    "navigationBarTitleText": "物业 Agent",
-    "navigationBarBackgroundColor": "#ffffff",
-    "backgroundColor": "#f4f7fb"
+    "navigationBarTitleText": "万象智枢",
+    "navigationBarBackgroundColor": "#fcfaf3",
+    "backgroundColor": "#f4f0e6"
   }
 }

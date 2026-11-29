@@ -4,20 +4,21 @@ export interface NavigationItem {
   key: string
   label: string
   icon: string
+  iconPath: string
   path: string
 }
 
 const OWNER_ITEMS: NavigationItem[] = [
-  { key: 'home', label: '首页', icon: '⌂', path: '/pages-owner/home/index' },
-  { key: 'work-orders', label: '报修', icon: '⌕', path: '/pages-owner/work-orders/index' },
-  { key: 'bills', label: '账单', icon: '¥', path: '/pages-owner/bills/index' },
-  { key: 'conversations', label: '物业服务', icon: '◌', path: '/pages-owner/conversations/index' },
+  { key: 'home', label: '首页', icon: '⌂', iconPath: '/static/icons/home.svg', path: '/pages-owner/home/index' },
+  { key: 'work-orders', label: '报修', icon: '⌕', iconPath: '/static/icons/wrench.svg', path: '/pages-owner/work-orders/index' },
+  { key: 'bills', label: '账单', icon: '¥', iconPath: '/static/icons/bill.svg', path: '/pages-owner/bills/index' },
+  { key: 'conversations', label: '物业服务', icon: '◌', iconPath: '/static/icons/chat.svg', path: '/pages-owner/conversations/index' },
 ]
 
 const REPAIR_ITEMS: NavigationItem[] = [
-  { key: 'home', label: '工作台', icon: '⌂', path: '/pages-repair/home/index' },
-  { key: 'work-orders', label: '工单', icon: '⌕', path: '/pages-repair/work-orders/index' },
-  { key: 'profile', label: '我的', icon: '○', path: '/pages-repair/profile/index' },
+  { key: 'home', label: '工作台', icon: '⌂', iconPath: '/static/icons/home.svg', path: '/pages-repair/home/index' },
+  { key: 'work-orders', label: '工单', icon: '⌕', iconPath: '/static/icons/wrench.svg', path: '/pages-repair/work-orders/index' },
+  { key: 'profile', label: '我的', icon: '○', iconPath: '/static/icons/user.svg', path: '/pages-repair/profile/index' },
 ]
 
 export function getNavigationItems(identity: MiniappIdentity): NavigationItem[] {

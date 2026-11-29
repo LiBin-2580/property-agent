@@ -58,9 +58,9 @@ function switchIdentity(value: MiniappIdentity): void {
 <template>
   <view class="login-page">
     <view class="brand-panel">
-      <text class="brand-mark">PA</text>
-      <text class="brand-title">物业 Agent</text>
-      <text class="brand-subtitle">让业主服务与维修协作更高效</text>
+      <text class="brand-mark">枢</text>
+      <text class="brand-title">万象智枢</text>
+      <text class="brand-subtitle">业主服务与维修协作，一处完成</text>
     </view>
 
     <view class="identity-switch">
@@ -92,19 +92,19 @@ function switchIdentity(value: MiniappIdentity): void {
 <style scoped>
 .login-page { min-height: 100vh; padding: 64rpx 34rpx calc(48rpx + env(safe-area-inset-bottom)); }
 .brand-panel { display: flex; flex-direction: column; align-items: center; padding: 34rpx 20rpx 42rpx; }
-.brand-mark { display: flex; align-items: center; justify-content: center; width: 104rpx; height: 104rpx; border-radius: 30rpx; color: #fff; background: linear-gradient(135deg, var(--pa-primary), var(--pa-accent)); box-shadow: 0 16rpx 38rpx rgba(37, 99, 235, .22); font-size: 38rpx; font-weight: 850; }
-.brand-title { margin-top: 20rpx; font-size: 44rpx; font-weight: 850; }
+.brand-mark { display: flex; align-items: center; justify-content: center; width: 104rpx; height: 104rpx; border-radius: 30rpx; color: var(--pa-surface); background: linear-gradient(135deg, var(--pa-primary), var(--pa-accent)); box-shadow: 0 16rpx 38rpx rgba(180, 83, 51, .22); font-size: 38rpx; font-weight: 600; }
+.brand-title { margin-top: 20rpx; font-size: 44rpx; font-weight: 600; }
 .brand-subtitle { margin-top: 8rpx; color: var(--pa-text-muted); font-size: 25rpx; }
-.identity-switch { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10rpx; padding: 8rpx; border-radius: 24rpx; background: #e8eef8; }
+.identity-switch { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10rpx; padding: 8rpx; border-radius: 24rpx; background: var(--pa-surface-soft); }
 .identity-button { min-height: 82rpx; margin: 0; border-radius: 18rpx; color: var(--pa-text-muted); background: transparent; font-size: 28rpx; }
-.identity-button.active { color: var(--pa-primary); background: #fff; box-shadow: 0 6rpx 22rpx rgba(15, 23, 42, .08); font-weight: 750; }
+.identity-button.active { color: var(--pa-primary); background: var(--pa-surface); box-shadow: 0 6rpx 22rpx rgba(27, 42, 43, .08); font-weight: 600; }
 .login-card { margin-top: 22rpx; padding: 36rpx 32rpx; }
-.login-title { display: block; font-size: 34rpx; font-weight: 800; }
+.login-title { display: block; font-size: 34rpx; font-weight: 600; }
 .login-hint { display: block; margin-top: 8rpx; color: var(--pa-text-muted); font-size: 24rpx; }
 .field { display: block; margin-top: 28rpx; }
 .field-label { display: block; margin-bottom: 12rpx; color: var(--pa-text-muted); font-size: 24rpx; }
-.field-input { width: 100%; height: 92rpx; padding: 0 26rpx; border: 1rpx solid var(--pa-border); border-radius: 20rpx; background: #f8fafc; font-size: 28rpx; }
-.error-banner { margin-top: 22rpx; padding: 18rpx 22rpx; border-radius: 16rpx; color: #b91c1c; background: #fef2f2; font-size: 24rpx; }
-.login-button { min-height: 92rpx; margin-top: 30rpx; border-radius: 20rpx; color: #fff; background: var(--pa-primary); font-size: 29rpx; font-weight: 750; }
+.field-input { width: 100%; height: 92rpx; padding: 0 26rpx; border: 1rpx solid var(--pa-border); border-radius: 20rpx; background: var(--pa-surface-soft); font-size: 28rpx; }
+.error-banner { margin-top: 22rpx; padding: 18rpx 22rpx; border-radius: 16rpx; color: var(--pa-danger); background: var(--pa-danger-soft); font-size: 24rpx; }
+.login-button { min-height: 92rpx; margin-top: 30rpx; border-radius: 20rpx; color: var(--pa-surface); background: var(--pa-primary); font-size: 29rpx; font-weight: 600; }
 .environment-note { display: block; margin-top: 28rpx; color: var(--pa-text-muted); font-size: 22rpx; text-align: center; }
 </style>

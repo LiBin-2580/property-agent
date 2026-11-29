@@ -28,6 +28,6 @@ defineProps<{
 <style scoped>
 .coming-card { display: flex; flex-direction: column; align-items: center; margin-top: 24rpx; padding: 80rpx 32rpx; text-align: center; }
 .coming-icon { color: var(--pa-primary); font-size: 72rpx; }
-.coming-title { margin-top: 18rpx; font-size: 32rpx; font-weight: 750; }
+.coming-title { margin-top: 18rpx; font-size: 32rpx; font-weight: 600; }
 .coming-text { margin-top: 12rpx; color: var(--pa-text-muted); font-size: 25rpx; line-height: 1.7; }
 </style>

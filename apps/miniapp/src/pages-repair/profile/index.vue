@@ -25,9 +25,9 @@ onShow(() => session.ensureRepairer())
 
 <style scoped>
 .profile-card { display: flex; flex-direction: column; align-items: center; margin-top: 28rpx; padding: 52rpx 36rpx; }
-.avatar { display: flex; align-items: center; justify-content: center; width: 116rpx; height: 116rpx; border-radius: 38rpx; color: #fff; background: linear-gradient(135deg, var(--pa-primary), var(--pa-accent)); font-size: 44rpx; font-weight: 800; }
-.profile-name { margin-top: 22rpx; font-size: 34rpx; font-weight: 800; }
+.avatar { display: flex; align-items: center; justify-content: center; width: 116rpx; height: 116rpx; border-radius: 38rpx; color: var(--pa-surface); background: linear-gradient(135deg, var(--pa-primary), var(--pa-accent)); font-size: 44rpx; font-weight: 600; }
+.profile-name { margin-top: 22rpx; font-size: 34rpx; font-weight: 600; }
 .profile-account { margin-top: 8rpx; color: var(--pa-text-muted); font-size: 25rpx; }
 .role-badge { margin-top: 18rpx; padding: 9rpx 16rpx; border-radius: 999rpx; color: var(--pa-primary); background: var(--pa-primary-soft); font-size: 22rpx; }
-.logout-button { width: 100%; min-height: 90rpx; margin-top: 40rpx; border-radius: 20rpx; color: #b91c1c; background: #fef2f2; font-size: 28rpx; }
+.logout-button { width: 100%; min-height: 90rpx; margin-top: 40rpx; border-radius: 20rpx; color: var(--pa-danger); background: var(--pa-danger-soft); font-size: 28rpx; }
 </style>

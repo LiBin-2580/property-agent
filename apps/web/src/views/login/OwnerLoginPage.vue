@@ -50,8 +50,8 @@ function goInternalLogin() {
   <div class="login-page">
     <el-card class="login-card">
       <template #header>
-        <h1 class="login-title">业主服务</h1>
-        <p class="login-subtitle">业主端登录（物业 Agent）</p>
+        <h1 class="login-title">万象智枢</h1>
+        <p class="login-subtitle">业主端登录</p>
       </template>
       <el-alert
         v-if="conflict"

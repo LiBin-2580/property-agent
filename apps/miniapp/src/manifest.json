@@ -1,7 +1,7 @@
 {
-  "name": "物业 Agent",
+  "name": "万象智枢",
   "appid": "",
-  "description": "物业 Agent 业主端与维修端本地演示小程序",
+  "description": "万象智枢业主端与维修端本地演示小程序",
   "versionName": "0.1.0",
   "versionCode": "100",
   "transformPx": false,

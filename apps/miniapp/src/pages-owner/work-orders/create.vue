@@ -158,7 +158,7 @@ onShow(initialize)
 .form-card { padding: 32rpx; }
 .field { display: block; margin-bottom: 28rpx; }
 .field-label { display: block; margin-bottom: 12rpx; color: var(--pa-text-muted); font-size: 24rpx; }
-.text-input,.picker-input,.textarea { width: 100%; border: 1rpx solid var(--pa-border); border-radius: 18rpx; background: #f8fafc; font-size: 27rpx; }
+.text-input,.picker-input,.textarea { width: 100%; border: 1rpx solid var(--pa-border); border-radius: 18rpx; background: var(--pa-surface-soft); font-size: 27rpx; }
 .text-input,.picker-input { height: 88rpx; padding: 0 24rpx; line-height: 88rpx; }
 .picker-input { display: flex; justify-content: space-between; color: var(--pa-text); }
 .textarea { min-height: 240rpx; padding: 22rpx 24rpx; line-height: 1.6; }
@@ -167,8 +167,8 @@ onShow(initialize)
 .image-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14rpx; }
 .image-item,.image-picker { position: relative; height: 180rpx; border-radius: 18rpx; overflow: hidden; }
 .image-item image { width: 100%; height: 100%; }
-.remove-image { position: absolute; top: 8rpx; right: 8rpx; display: flex; align-items: center; justify-content: center; width: 40rpx; height: 40rpx; border-radius: 50%; color: #fff; background: rgba(15, 23, 42, .72); font-size: 30rpx; }
-.image-picker { display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 0; border: 2rpx dashed #b8c5d8; color: var(--pa-text-muted); background: #f8fafc; font-size: 23rpx; }
+.remove-image { position: absolute; top: 8rpx; right: 8rpx; display: flex; align-items: center; justify-content: center; width: 40rpx; height: 40rpx; border-radius: 50%; color: var(--pa-surface); background: rgba(27, 42, 43, .72); font-size: 30rpx; }
+.image-picker { display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 0; border: 2rpx dashed var(--pa-border-strong); color: var(--pa-text-muted); background: var(--pa-surface-soft); font-size: 23rpx; }
 .image-picker text:first-child { color: var(--pa-primary); font-size: 42rpx; }
-.submit-button { min-height: 92rpx; margin-top: 10rpx; border-radius: 20rpx; color: #fff; background: var(--pa-primary); font-size: 29rpx; font-weight: 750; }
+.submit-button { min-height: 92rpx; margin-top: 10rpx; border-radius: 20rpx; color: var(--pa-surface); background: var(--pa-primary); font-size: 29rpx; font-weight: 600; }
 </style>

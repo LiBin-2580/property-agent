@@ -168,26 +168,26 @@ onUnload(stopPolling)
 <style scoped>
 .conversation-page { min-height: 100vh; padding: 20rpx 24rpx calc(190rpx + env(safe-area-inset-bottom)); background: var(--pa-bg); }
 .conversation-header { display: flex; align-items: center; justify-content: space-between; padding: 14rpx 6rpx 20rpx; color: var(--pa-text-muted); font-size: 24rpx; }
-.processing-badge,.kind-badge { padding: 6rpx 12rpx; border-radius: 999rpx; color: var(--pa-warning); background: #fff7ed; font-size: 19rpx; }
-.state-banner { margin-bottom: 18rpx; padding: 18rpx 22rpx; border-radius: 17rpx; color: var(--pa-warning); background: #fff7ed; font-size: 23rpx; line-height: 1.55; }
-.state-banner.waiting_human,.state-banner.failed { color: #b91c1c; background: #fef2f2; }
+.processing-badge,.kind-badge { padding: 6rpx 12rpx; border-radius: 999rpx; color: var(--pa-warning); background: var(--pa-warning-soft); font-size: 19rpx; }
+.state-banner { margin-bottom: 18rpx; padding: 18rpx 22rpx; border-radius: 17rpx; color: var(--pa-warning); background: var(--pa-warning-soft); font-size: 23rpx; line-height: 1.55; }
+.state-banner.waiting_human,.state-banner.failed { color: var(--pa-danger); background: var(--pa-danger-soft); }
 .message-scroll { height: calc(100vh - 330rpx - env(safe-area-inset-bottom)); }
 .message-list { display: flex; flex-direction: column; gap: 18rpx; padding-bottom: 28rpx; }
 .message-row { display: flex; justify-content: flex-start; }
 .message-row.mine { justify-content: flex-end; }
-.message-bubble { max-width: 82%; padding: 20rpx 23rpx; border: 1rpx solid var(--pa-border); border-radius: 24rpx 24rpx 24rpx 7rpx; background: #fff; box-shadow: 0 6rpx 20rpx rgba(15, 23, 42, .04); }
-.message-row.mine .message-bubble { color: #fff; border-color: var(--pa-primary); border-radius: 24rpx 24rpx 7rpx 24rpx; background: var(--pa-primary); }
-.message-meta { display: flex; align-items: center; gap: 10rpx; margin-bottom: 10rpx; font-size: 21rpx; font-weight: 750; }
+.message-bubble { max-width: 82%; padding: 20rpx 23rpx; border: 1rpx solid var(--pa-border); border-radius: 24rpx 24rpx 24rpx 7rpx; background: var(--pa-surface); box-shadow: 0 6rpx 20rpx rgba(27, 42, 43, .04); }
+.message-row.mine .message-bubble { color: var(--pa-surface); border-color: var(--pa-primary); border-radius: 24rpx 24rpx 7rpx 24rpx; background: var(--pa-primary); }
+.message-meta { display: flex; align-items: center; gap: 10rpx; margin-bottom: 10rpx; font-size: 21rpx; font-weight: 600; }
 .message-text { display: block; font-size: 26rpx; line-height: 1.65; word-break: break-word; }
 .message-time { display: block; margin-top: 10rpx; color: var(--pa-text-muted); font-size: 19rpx; }
-.message-row.mine .message-time { color: rgba(255, 255, 255, .76); }
-.follow-up-block,.source-block { margin-top: 14rpx; padding: 15rpx; border-radius: 14rpx; color: var(--pa-text); background: #f8fafc; font-size: 22rpx; }
+.message-row.mine .message-time { color: rgba(252, 250, 243, .76); }
+.follow-up-block,.source-block { margin-top: 14rpx; padding: 15rpx; border-radius: 14rpx; color: var(--pa-text); background: var(--pa-surface-soft); font-size: 22rpx; }
 .follow-up-block text { display: block; margin-top: 5rpx; }
-.source-title { display: block; font-weight: 750; }
+.source-title { display: block; font-weight: 600; }
 .source-item { display: block; margin-top: 10rpx; }
 .source-item text { display: block; line-height: 1.5; }
 .source-item text:last-child { margin-top: 4rpx; color: var(--pa-text-muted); font-size: 20rpx; }
-.composer { position: fixed; right: 0; bottom: 0; left: 0; display: grid; grid-template-columns: 1fr 128rpx; gap: 14rpx; padding: 18rpx 24rpx calc(18rpx + env(safe-area-inset-bottom)); border-top: 1rpx solid var(--pa-border); background: #fff; }
-.composer-input { width: 100%; min-height: 78rpx; max-height: 180rpx; padding: 17rpx 20rpx; border: 1rpx solid var(--pa-border); border-radius: 18rpx; background: #f8fafc; font-size: 25rpx; line-height: 1.5; }
-.send-button { min-height: 78rpx; margin: 0; border-radius: 18rpx; color: #fff; background: var(--pa-primary); font-size: 25rpx; line-height: 78rpx; }
+.composer { position: fixed; right: 0; bottom: 0; left: 0; display: grid; grid-template-columns: 1fr 128rpx; gap: 14rpx; padding: 18rpx 24rpx calc(18rpx + env(safe-area-inset-bottom)); border-top: 1rpx solid var(--pa-border); background: var(--pa-surface); }
+.composer-input { width: 100%; min-height: 78rpx; max-height: 180rpx; padding: 17rpx 20rpx; border: 1rpx solid var(--pa-border); border-radius: 18rpx; background: var(--pa-surface-soft); font-size: 25rpx; line-height: 1.5; }
+.send-button { min-height: 78rpx; margin: 0; border-radius: 18rpx; color: var(--pa-surface); background: var(--pa-primary); font-size: 25rpx; line-height: 78rpx; }
 </style>

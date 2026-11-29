@@ -97,7 +97,7 @@ onLoad((query) => {
     <PageState v-else-if="error" type="error" :message="error" @retry="load" />
     <template v-else-if="detail">
       <view class="surface-card summary-card">
-        <view class="summary-row"><text class="order-no">{{ detail.no ?? detail.id }}</text><text class="status-badge">{{ workOrderStatusLabel(detail.status) }}</text></view>
+        <view class="summary-row"><text class="order-no">{{ detail.no ?? detail.id }}</text><text :class="['status-badge', detail.status.toLowerCase()]">{{ workOrderStatusLabel(detail.status) }}</text></view>
         <text class="unit-name">{{ detail.unitName ?? '房屋信息待补充' }}</text>
         <text class="description">{{ detail.description ?? '暂无问题描述' }}</text>
         <text v-if="detail.repairerNote" class="repair-note">处理记录：{{ detail.repairerNote }}</text>
@@ -152,33 +152,41 @@ onLoad((query) => {
 <style scoped>
 .summary-card { margin-top: 8rpx; padding: 30rpx; }
 .summary-row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
-.order-no { font-size: 29rpx; font-weight: 800; }
-.status-badge { padding: 7rpx 14rpx; border-radius: 999rpx; color: var(--pa-primary); background: var(--pa-primary-soft); font-size: 21rpx; }
+.order-no { font-size: 29rpx; font-weight: 600; }
+.status-badge { padding: 7rpx 14rpx; border-radius: 999rpx; color: var(--pa-text-muted); background: var(--pa-surface-soft); font-size: 21rpx; font-weight: 500; }
+.status-badge.pending_info,
+.status-badge.pending_assignment,
+.status-badge.pending_acceptance { color: var(--pa-warning); background: var(--pa-warning-soft); }
+.status-badge.in_progress,
+.status-badge.pending_inspection { color: var(--pa-success); background: var(--pa-success-soft); }
+.status-badge.closed,
+.status-badge.cancelled,
+.status-badge.rejected { color: var(--pa-text-muted); background: var(--pa-surface-soft); }
 .unit-name { display: block; margin-top: 16rpx; color: var(--pa-text-muted); font-size: 23rpx; }
 .description { display: block; margin-top: 12rpx; font-size: 28rpx; line-height: 1.6; }
-.repair-note,.warning-note { display: block; margin-top: 16rpx; padding: 16rpx 18rpx; border-radius: 15rpx; color: var(--pa-text-muted); background: #f8fafc; font-size: 23rpx; line-height: 1.55; }
-.warning-note { color: var(--pa-warning); background: #fff7ed; }
+.repair-note,.warning-note { display: block; margin-top: 16rpx; padding: 16rpx 18rpx; border-radius: 15rpx; color: var(--pa-text-muted); background: var(--pa-surface-soft); font-size: 23rpx; line-height: 1.55; }
+.warning-note { color: var(--pa-warning); background: var(--pa-warning-soft); }
 .action-row { display: flex; gap: 16rpx; margin-top: 20rpx; }
 .action-row button { flex: 1; min-height: 76rpx; margin: 0; border-radius: 18rpx; font-size: 25rpx; }
-.secondary-action { color: var(--pa-warning); background: #fff7ed; }
-.primary-action { color: #fff; background: var(--pa-primary); }
+.secondary-action { color: var(--pa-warning); background: var(--pa-warning-soft); }
+.primary-action { color: var(--pa-surface); background: var(--pa-primary); }
 .action-form { margin-top: 18rpx; padding: 28rpx; }
-.form-title { display: block; font-size: 29rpx; font-weight: 750; }
-.textarea { width: 100%; min-height: 180rpx; margin-top: 18rpx; padding: 20rpx; border: 1rpx solid var(--pa-border); border-radius: 16rpx; background: #f8fafc; font-size: 25rpx; line-height: 1.55; }
-.danger-submit,.primary-submit { min-height: 78rpx; margin-top: 18rpx; border-radius: 17rpx; color: #fff; font-size: 25rpx; }
+.form-title { display: block; font-size: 29rpx; font-weight: 600; }
+.textarea { width: 100%; min-height: 180rpx; margin-top: 18rpx; padding: 20rpx; border: 1rpx solid var(--pa-border); border-radius: 16rpx; background: var(--pa-surface-soft); font-size: 25rpx; line-height: 1.55; }
+.danger-submit,.primary-submit { min-height: 78rpx; margin-top: 18rpx; border-radius: 17rpx; color: var(--pa-surface); font-size: 25rpx; }
 .danger-submit { background: var(--pa-danger); }
 .primary-submit { background: var(--pa-primary); }
 .feedback-options { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12rpx; margin-top: 18rpx; }
-.feedback-option { min-height: 68rpx; margin: 0; border-radius: 16rpx; color: var(--pa-text-muted); background: #e8eef8; font-size: 24rpx; }
-.feedback-option.active { color: #fff; background: var(--pa-primary); }
+.feedback-option { min-height: 68rpx; margin: 0; border-radius: 16rpx; color: var(--pa-text-muted); background: var(--pa-surface-soft); font-size: 24rpx; }
+.feedback-option.active { color: var(--pa-surface); background: var(--pa-primary); }
 .timeline-card { padding: 24rpx 26rpx; }
 .timeline-item { position: relative; display: flex; gap: 20rpx; padding-bottom: 30rpx; }
 .timeline-item:last-child { padding-bottom: 0; }
 .timeline-item::before { position: absolute; top: 20rpx; bottom: -4rpx; left: 9rpx; width: 2rpx; background: var(--pa-border); content: ''; }
 .timeline-item:last-child::before { display: none; }
-.timeline-dot { z-index: 1; flex: none; width: 20rpx; height: 20rpx; margin-top: 5rpx; border: 5rpx solid #dbeafe; border-radius: 50%; background: var(--pa-primary); }
+.timeline-dot { z-index: 1; flex: none; width: 20rpx; height: 20rpx; margin-top: 5rpx; border: 5rpx solid var(--pa-brand-soft); border-radius: 50%; background: var(--pa-primary); }
 .timeline-content { min-width: 0; flex: 1; }
-.timeline-head { display: flex; justify-content: space-between; gap: 16rpx; font-size: 24rpx; font-weight: 700; }
+.timeline-head { display: flex; justify-content: space-between; gap: 16rpx; font-size: 24rpx; font-weight: 600; }
 .timeline-head text:last-child { flex: none; color: var(--pa-text-muted); font-size: 20rpx; font-weight: 400; }
 .timeline-actor,.timeline-comment { display: block; margin-top: 8rpx; color: var(--pa-text-muted); font-size: 22rpx; line-height: 1.5; }
 .attachment-list { padding: 8rpx 26rpx; }
