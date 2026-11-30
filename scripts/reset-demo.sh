@@ -5,6 +5,7 @@ set -Eeuo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SEED_SQL="$ROOT_DIR/scripts/seed-demo.sql"
+EXTRA_SEED_SQL="$ROOT_DIR/scripts/seed-demo-extra.sql"
 LOG_DIR="$ROOT_DIR/logs"
 DB_CONTAINER="property-agent-db"
 MIGRATION_PASSWORD="${POSTGRES_MIGRATION_PASSWORD:-mig_placeholder_2026}"
@@ -18,6 +19,10 @@ if [[ "${DEMO_RESET_CONFIRM:-}" != "YES" ]]; then
 fi
 if [[ ! -f "$SEED_SQL" ]]; then
   echo "找不到演示种子脚本：$SEED_SQL" >&2
+  exit 1
+fi
+if [[ ! -f "$EXTRA_SEED_SQL" ]]; then
+  echo "找不到演示增量种子脚本：$EXTRA_SEED_SQL" >&2
   exit 1
 fi
 if [[ ! -x "$RUNTIME_PYTHON" ]]; then
@@ -61,9 +66,10 @@ stop_port() {
 for port in 8080 8081 5173; do stop_port "$port"; done
 
 docker cp "$SEED_SQL" "$DB_CONTAINER:/tmp/property-agent-seed-demo.sql"
+docker cp "$EXTRA_SEED_SQL" "$DB_CONTAINER:/tmp/property-agent-seed-demo-extra.sql"
 docker exec -e PGPASSWORD="$MIGRATION_PASSWORD" "$DB_CONTAINER" \
   psql -U migration_role -d property_app -v ON_ERROR_STOP=1 --single-transaction \
-  -f /tmp/property-agent-seed-demo.sql
+  -f /tmp/property-agent-seed-demo.sql -f /tmp/property-agent-seed-demo-extra.sql
 
 # Checkpoint 只保存编排进度；演示重置时清理业务 Run 对应的旧 Checkpoint，但保留迁移表。
 docker exec -i -e PGPASSWORD="$MIGRATION_PASSWORD" "$DB_CONTAINER" \
