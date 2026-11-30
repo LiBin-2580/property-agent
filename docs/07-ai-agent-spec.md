@@ -252,6 +252,9 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 
 ### 7.5 派单决策规则
 
+漏水按影响分级。少量滴漏且关水后积水未扩大按普通报修；明确仍在扩大或关水后仍持续漏水按紧急处理，由经理审批；严重爆管、喷涌并伴严重积水或水淹转人工。照片可补充证据，静态水迹本身无法证明持续扩大。Runtime 从原描述提取固定的关水与趋势短语，不外发任意原文。可信高危信号优先于普通或紧急判断。
+
+
 **分类与派单必须拆开**：先调用 `classify-work-order` 落分类、风险、推荐人、理由和置信度（只写时间线，不产生派单副作用），再按分类结果决定派单动作。
 
 | 条件 | 动作 |
@@ -259,6 +262,10 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 | 信息完整 + 未命中 L3 + 唯一可用且技能匹配维修人员 + 未暂停 + 置信度 >= 0.85 | `classify-work-order` → `auto-assign-work-order`（L1，AC-009） |
 | 紧急（非 L3）/ 候选冲突 / 无人可派 / 低置信度（< 0.85） | `classify-work-order` → `request-approval`（L2，WORK_ORDER_ASSIGNMENT，AC-010） |
 | L3 高风险 | `classify-work-order` → `create-work-item`（L3，AC-032）；**禁止** auto-assign 或 request-approval |
+
+- 业主新建工单可声明待上传附件。完成与超时竞争同一个持久化就绪决定，只登记一次分类任务；普通无图工单立即登记。模型图像输入由 Java 和 Runtime 双端部署授权控制，且绑定源工单，只提供重新编码后的有界 JPEG 副本。
+- 技能编码为 PLUMBING、ELECTRICAL、APPLIANCE、DECORATION、LOCK_HARDWARE、PUBLIC_FACILITY、GENERAL。经理维护主辅技能、在岗和负荷，Java 在执行时复核。唯一主专长匹配满足 L1；仅辅专长可用、无可靠匹配与图文冲突走 L2。
+- 图文分类使用统一网关的部署绑定模型。Runtime 只提供受控文字线索，并保留本地 L3 安全网。图片正文与模型读出的任意图中文字不进入持久化状态或日志。视觉失败可按文字线索继续。实施与验收见 [P018](plans/active/p018-repair-vision-and-skills.md)。
 
 - 维修人员拒绝接单后工单返回 PENDING_ASSIGNMENT：Agent 可基于拒绝原因重新推荐（推荐结果仍按上表走门禁），不得在无依据时重复推荐同一人员。
 - 超时提醒（30 分钟接单、预计完成时间、24 小时验收）由 Java Worker 确定性生成（FR-WO-011、AC-033），Agent 不在工具中重复创建提醒；Agent 在 Run 上下文中可读取超时状态用于建议。

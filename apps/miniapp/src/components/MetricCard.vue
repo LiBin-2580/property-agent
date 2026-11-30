@@ -28,7 +28,7 @@ defineProps<{
 }
 
 .metric-icon { font-size: 34rpx; }
-.metric-value { margin-top: 8rpx; color: var(--pa-primary); font-size: 40rpx; font-weight: 800; }
+.metric-value { margin-top: 8rpx; color: var(--pa-primary); font-size: 40rpx; font-weight: 600; }
 .metric-label { margin-top: 4rpx; color: var(--pa-text-muted); font-size: 23rpx; text-align: center; }
 .metric-card.orange .metric-value { color: var(--pa-warning); }
 .metric-card.green .metric-value { color: var(--pa-success); }

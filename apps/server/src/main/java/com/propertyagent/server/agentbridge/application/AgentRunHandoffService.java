@@ -116,6 +116,15 @@ public class AgentRunHandoffService {
         }
     }
 
+    /** A repair Run can request images only for the work order that created it. */
+    @Transactional(readOnly = true)
+    public void assertWorkOrderSourceBinding(ToolContext context, UUID workOrderId) {
+        if (workOrderId == null || !AgentRun.TYPE_WORK_ORDER.equals(context.agentType())
+                || !workOrderId.toString().equals(parsePayload(requireRun(context).getPayload()).get("workOrderId"))) {
+            throw new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "工单不存在");
+        }
+    }
+
     private AgentRun requireSourceBinding(ToolContext context, UUID conversationId, UUID messageId) {
         AgentRun run = requireRun(context);
         Map<String, Object> payload = parsePayload(run.getPayload());

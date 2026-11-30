@@ -51,7 +51,7 @@ function goOwnerLogin() {
   <div class="login-page">
     <el-card class="login-card">
       <template #header>
-        <h1 class="login-title">物业 Agent</h1>
+        <h1 class="login-title">万象智枢</h1>
         <p class="login-subtitle">物业管理端 / 维修端登录</p>
       </template>
       <el-alert

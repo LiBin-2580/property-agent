@@ -330,6 +330,42 @@ public class WorkOrderRepository {
 
     // ── work_order_attachment ──
 
+    public void beginAttachmentReadiness(UUID tenantId, UUID communityId, UUID workOrderId,
+            UUID ownerId, Instant deadline) {
+        jdbc.update("""
+                INSERT INTO work_order_attachment_readiness
+                  (tenant_id,community_id,work_order_id,owner_id,deadline_at)
+                VALUES (?,?,?,?,?)
+                """, tenantId, communityId, workOrderId, ownerId, timestamp(deadline));
+    }
+
+    public record PendingAttachments(UUID ownerId, Instant deadline) { }
+
+    public Optional<PendingAttachments> pendingAttachments(UUID tenantId, UUID communityId, UUID workOrderId) {
+        return jdbc.query("""
+                SELECT owner_id,deadline_at FROM work_order_attachment_readiness
+                 WHERE tenant_id=? AND community_id=? AND work_order_id=? AND attachment_ids IS NULL
+                """, (rs, n) -> new PendingAttachments(rs.getObject("owner_id", UUID.class),
+                        instant(rs, "deadline_at")), tenantId, communityId, workOrderId).stream().findFirst();
+    }
+
+    public boolean resolveAttachmentReadiness(UUID tenantId, UUID communityId, UUID workOrderId,
+            List<UUID> attachmentIds) {
+        String array = attachmentIds.stream().map(UUID::toString).collect(Collectors.joining(",", "{", "}"));
+        return jdbc.update("""
+                UPDATE work_order_attachment_readiness SET attachment_ids=CAST(? AS uuid[])
+                 WHERE tenant_id=? AND community_id=? AND work_order_id=? AND attachment_ids IS NULL
+                """, array, tenantId, communityId, workOrderId) == 1;
+    }
+
+    public List<UUID> resolvedAttachmentIds(UUID tenantId, UUID communityId, UUID workOrderId) {
+        return jdbc.query("""
+                SELECT selected.id FROM work_order_attachment_readiness
+                CROSS JOIN LATERAL unnest(attachment_ids) WITH ORDINALITY AS selected(id, position)
+                 WHERE tenant_id=? AND community_id=? AND work_order_id=? ORDER BY selected.position
+                """, (rs, n) -> rs.getObject(1, UUID.class), tenantId, communityId, workOrderId);
+    }
+
     public void insertAttachment(WorkOrderAttachment att) {
         jdbc.update("""
                 INSERT INTO work_order_attachment

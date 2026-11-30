@@ -118,7 +118,7 @@ onReachBottom(() => load(false))
     <PageState v-else-if="!items.length" type="empty" message="暂无对话，点击“发起诉求”开始咨询" />
     <view v-else class="conversation-list">
       <button v-for="item in items" :key="item.id" class="surface-card conversation-card" @click="openDetail(item.id)">
-        <view class="card-row"><text class="card-title">物业对话</text><text class="status-badge">{{ conversationStatusLabel(item.status) }}</text></view>
+        <view class="card-row"><text class="card-title">物业对话</text><text :class="['status-badge', item.status.toLowerCase()]">{{ conversationStatusLabel(item.status) }}</text></view>
         <text class="preview">{{ conversationPreview(item) }}</text>
         <view class="card-footer">
           <text>{{ new Date(lastItem(item.messages)?.createdAt ?? '').toLocaleString() }}</text>
@@ -135,17 +135,21 @@ onReachBottom(() => load(false))
 
 <style scoped>
 .heading-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 18rpx; }
-.create-button { flex: none; min-height: 68rpx; margin: 0 0 4rpx; padding: 0 22rpx; border-radius: 18rpx; color: #fff; background: var(--pa-primary); font-size: 24rpx; line-height: 68rpx; }
+.create-button { flex: none; min-height: 68rpx; margin: 0 0 4rpx; padding: 0 22rpx; border-radius: 18rpx; color: var(--pa-surface); background: var(--pa-primary); font-size: 24rpx; line-height: 68rpx; }
 .create-card { margin-top: 20rpx; padding: 28rpx; }
-.form-title { display: block; font-size: 29rpx; font-weight: 750; }
-.picker-input { display: flex; justify-content: space-between; height: 78rpx; margin-top: 18rpx; padding: 0 22rpx; border: 1rpx solid var(--pa-border); border-radius: 16rpx; background: #f8fafc; font-size: 25rpx; line-height: 78rpx; }
-.textarea { width: 100%; min-height: 190rpx; margin-top: 16rpx; padding: 20rpx 22rpx; border: 1rpx solid var(--pa-border); border-radius: 16rpx; background: #f8fafc; font-size: 25rpx; line-height: 1.55; }
-.submit-button { min-height: 78rpx; margin-top: 16rpx; border-radius: 17rpx; color: #fff; background: var(--pa-primary); font-size: 25rpx; }
+.form-title { display: block; font-size: 29rpx; font-weight: 600; }
+.picker-input { display: flex; justify-content: space-between; height: 78rpx; margin-top: 18rpx; padding: 0 22rpx; border: 1rpx solid var(--pa-border); border-radius: 16rpx; background: var(--pa-surface-soft); font-size: 25rpx; line-height: 78rpx; }
+.textarea { width: 100%; min-height: 190rpx; margin-top: 16rpx; padding: 20rpx 22rpx; border: 1rpx solid var(--pa-border); border-radius: 16rpx; background: var(--pa-surface-soft); font-size: 25rpx; line-height: 1.55; }
+.submit-button { min-height: 78rpx; margin-top: 16rpx; border-radius: 17rpx; color: var(--pa-surface); background: var(--pa-primary); font-size: 25rpx; }
 .conversation-list { display: grid; gap: 16rpx; margin-top: 24rpx; }
 .conversation-card { display: block; width: 100%; margin: 0; padding: 28rpx; text-align: left; }
 .card-row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
-.card-title { font-size: 29rpx; font-weight: 750; }
-.status-badge { flex: none; padding: 7rpx 14rpx; border-radius: 999rpx; color: var(--pa-primary); background: var(--pa-primary-soft); font-size: 21rpx; }
+.card-title { font-size: 29rpx; font-weight: 600; }
+.status-badge { flex: none; padding: 7rpx 14rpx; border-radius: 999rpx; color: var(--pa-text-muted); background: var(--pa-surface-soft); font-size: 21rpx; font-weight: 500; }
+.status-badge.open,
+.status-badge.waiting_staff { color: var(--pa-warning); background: var(--pa-warning-soft); }
+.status-badge.waiting_owner { color: var(--pa-brand); background: var(--pa-brand-soft); }
+.status-badge.resolved { color: var(--pa-success); background: var(--pa-success-soft); }
 .preview { display: -webkit-box; margin-top: 16rpx; overflow: hidden; font-size: 26rpx; line-height: 1.55; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .card-footer { display: flex; justify-content: space-between; gap: 16rpx; margin-top: 14rpx; color: var(--pa-text-muted); font-size: 21rpx; }
 .processing { color: var(--pa-warning); }

@@ -68,7 +68,7 @@ onReachBottom(() => load(false))
     </view>
     <view v-else class="order-list">
       <button v-for="item in items" :key="item.id" class="surface-card order-card" @click="openDetail(item.id)">
-        <view class="order-row"><text class="order-category">{{ item.category || '物业报修' }}</text><text class="status-badge">{{ workOrderStatusLabel(item.status) }}</text></view>
+        <view class="order-row"><text class="order-category">{{ item.category || '物业报修' }}</text><text :class="['status-badge', item.status.toLowerCase()]">{{ workOrderStatusLabel(item.status) }}</text></view>
         <text class="order-desc">{{ item.description || '暂无问题描述' }}</text>
         <text class="order-meta">{{ item.unitName ?? '房屋信息待补充' }} · {{ item.no ?? item.id }}</text>
         <text class="order-time">{{ new Date(item.createdAt).toLocaleString() }}</text>
@@ -83,16 +83,24 @@ onReachBottom(() => load(false))
 
 <style scoped>
 .heading-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 20rpx; }
-.create-button { flex: none; min-height: 68rpx; margin: 0 0 4rpx; padding: 0 22rpx; border-radius: 18rpx; color: #fff; background: var(--pa-primary); font-size: 24rpx; line-height: 68rpx; }
+.create-button { flex: none; min-height: 68rpx; margin: 0 0 4rpx; padding: 0 22rpx; border-radius: 18rpx; color: var(--pa-surface); background: var(--pa-primary); font-size: 24rpx; font-weight: 600; line-height: 68rpx; }
 .order-list { display: grid; gap: 16rpx; margin-top: 24rpx; }
 .order-card { display: block; width: 100%; margin: 0; padding: 28rpx; text-align: left; }
 .order-row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
-.order-category { font-size: 29rpx; font-weight: 750; }
-.status-badge { flex: none; padding: 7rpx 14rpx; border-radius: 999rpx; color: var(--pa-primary); background: var(--pa-primary-soft); font-size: 21rpx; }
+.order-category { font-size: 29rpx; font-weight: 600; }
+.status-badge { flex: none; padding: 7rpx 14rpx; border-radius: 999rpx; color: var(--pa-text-muted); background: var(--pa-surface-soft); font-size: 21rpx; font-weight: 500; }
+.status-badge.pending_info,
+.status-badge.pending_assignment,
+.status-badge.pending_acceptance { color: var(--pa-warning); background: var(--pa-warning-soft); }
+.status-badge.in_progress,
+.status-badge.pending_inspection { color: var(--pa-success); background: var(--pa-success-soft); }
+.status-badge.closed,
+.status-badge.cancelled,
+.status-badge.rejected { color: var(--pa-text-muted); background: var(--pa-surface-soft); }
 .order-desc { display: block; margin-top: 18rpx; font-size: 27rpx; line-height: 1.55; }
 .order-meta,.order-time { display: block; margin-top: 10rpx; color: var(--pa-text-muted); font-size: 22rpx; }
-.request-badge { display: inline-block; margin-top: 14rpx; padding: 7rpx 13rpx; border-radius: 999rpx; color: var(--pa-warning); background: #fff7ed; font-size: 21rpx; }
+.request-badge { display: inline-block; margin-top: 14rpx; padding: 7rpx 13rpx; border-radius: 999rpx; color: var(--pa-warning); background: var(--pa-warning-soft); font-size: 21rpx; }
 .list-footer { display: block; padding: 20rpx; color: var(--pa-text-muted); font-size: 22rpx; text-align: center; }
 .empty-wrap { text-align: center; }
-.empty-create { display: inline-flex; min-height: 74rpx; margin: -40rpx auto 0; padding: 0 28rpx; border-radius: 18rpx; color: #fff; background: var(--pa-primary); font-size: 25rpx; line-height: 74rpx; }
+.empty-create { display: inline-flex; min-height: 74rpx; margin: -40rpx auto 0; padding: 0 28rpx; border-radius: 18rpx; color: var(--pa-surface); background: var(--pa-primary); font-size: 25rpx; line-height: 74rpx; }
 </style>

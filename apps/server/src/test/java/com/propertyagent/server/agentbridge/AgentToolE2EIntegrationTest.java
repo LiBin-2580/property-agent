@@ -169,18 +169,24 @@ class AgentToolE2EIntegrationTest {
                         + "contact_phone,status,risk_level,version,created_at,updated_at) "
                         + "VALUES(?,?,?,?,?,?,?,?,?,?,0,NOW(),NOW())",
                 workOrderId, TENANT_ID, COMMUNITY_ID, UNIT_ID,
-                "WO-E2E-" + System.currentTimeMillis(), "维修", "测试工单描述", "13800000001",
+                "WO-E2E-" + workOrderId.toString().substring(0, 16), "维修", "测试工单描述", "13800000001",
                 status, riskLevel);
         return workOrderId;
     }
 
-    private UUID registerWorkOrderAgentRun(String tag) {
-        UUID runId = UUID.randomUUID();
-        seed().update("INSERT INTO agent_run(id,tenant_id,community_id,agent_run_id,agent_type,status,"
-                        + "payload_version,payload,registration_key) VALUES(?,?,?,?,?,'QUEUED','v1','{}'::jsonb,?)",
-                UUID.randomUUID(), TENANT_ID, COMMUNITY_ID, runId, "WORK_ORDER",
-                "test-e2e-" + tag + ":" + runId);
-        return runId;
+    private void configureRepairSkill(String skill, boolean onDuty, int maxActiveOrders) {
+        seed().update("""
+                INSERT INTO repairer_skill_profile
+                    (tenant_id, community_id, account_id, primary_skill, on_duty, max_active_orders)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, TENANT_ID, COMMUNITY_ID, repairerId, skill, onDuty, maxActiveOrders);
+    }
+
+    private UUID registerWorkOrderAgentRun(String tag, UUID workOrderId) {
+        return agentRunRegistrationService.registerAgentRun(
+                TENANT_ID, COMMUNITY_ID, AgentRun.TYPE_WORK_ORDER,
+                "agent-run-v1", Map.of("workOrderId", workOrderId.toString()),
+                "test-e2e-" + tag + ":" + UUID.randomUUID(), null).getAgentRunId();
     }
 
     private MvcResult signedPost(String path, String body, UUID runId) throws Exception {
@@ -229,7 +235,8 @@ class AgentToolE2EIntegrationTest {
     void queryWorkOrderContext_success_returnsStatusRiskLevelCandidates() throws Exception {
         // Given: PENDING_ASSIGNMENT 工单 + 维修人员
         UUID workOrderId = seedWorkOrder("PENDING_ASSIGNMENT", "NORMAL");
-        UUID runId = registerWorkOrderAgentRun("qctx");
+        UUID runId = registerWorkOrderAgentRun("qctx", workOrderId);
+        configureRepairSkill("APPLIANCE", true, 3);
 
         String body = "{\"workOrderId\":\"" + workOrderId + "\"}";
         MvcResult result = signedPost("/internal/agent-tools/query-work-order-context", body, runId);
@@ -251,7 +258,7 @@ class AgentToolE2EIntegrationTest {
         // Given: PENDING_ASSIGNMENT 工单
         UUID workOrderId = seedWorkOrder("PENDING_ASSIGNMENT", "NORMAL");
         Integer beforeVersion = getWorkOrderVersion(workOrderId);
-        UUID runId = registerWorkOrderAgentRun("classify");
+        UUID runId = registerWorkOrderAgentRun("classify", workOrderId);
 
         String body = String.format(
                 "{\"workOrderId\":\"%s\",\"category\":\"水管维修\",\"riskLevel\":\"NORMAL\","
@@ -284,21 +291,20 @@ class AgentToolE2EIntegrationTest {
 
         // 先分类（设置 riskLevel=NORMAL + recommendedRepairerId + classified_at）
         Integer v0 = getWorkOrderVersion(workOrderId);
-        UUID classifyRunId = registerWorkOrderAgentRun("pre-classify");
+        UUID classifyRunId = registerWorkOrderAgentRun("pre-classify", workOrderId);
         String classifyBody = String.format(
-                "{\"workOrderId\":\"%s\",\"category\":\"水管\",\"riskLevel\":\"NORMAL\","
+                "{\"workOrderId\":\"%s\",\"category\":\"PLUMBING\",\"riskLevel\":\"NORMAL\","
                         + "\"recommendedRepairerId\":\"%s\",\"recommendationReason\":\"唯一\","
                         + "\"confidence\":0.95,\"targetVersion\":%d}",
                 workOrderId, repairerId, v0);
         signedPost("/internal/agent-tools/classify-work-order", classifyBody, classifyRunId, "idem-pre-classify-" + workOrderId);
 
-        // 删除其他候选维修人员（保证只有 repairerId 一个候选）
-        seed().update("DELETE FROM role_assignment WHERE tenant_id=? AND role='ROLE-004' AND account_id!=?",
-                TENANT_ID, repairerId);
+        // 同小区其它在岗或未配置的维修人员不能阻塞唯一的主专长人选。
+        configureRepairSkill("PLUMBING", true, 3);
 
         // auto-assign
         Integer v1 = getWorkOrderVersion(workOrderId);
-        UUID assignRunId = registerWorkOrderAgentRun("assign");
+        UUID assignRunId = registerWorkOrderAgentRun("assign", workOrderId);
         String assignBody = String.format(
                 "{\"workOrderId\":\"%s\",\"repairerId\":\"%s\","
                         + "\"reason\":\"唯一候选自动派单\",\"targetVersion\":%d}",
@@ -323,6 +329,105 @@ class AgentToolE2EIntegrationTest {
     }
 
     @Test
+    void lackOfMatchingSkillRoutesNormalOrderToApproval() throws Exception {
+        UUID order = seedClassifiedOrder("DECORATION");
+        MvcResult assign = assignClassifiedOrder(order);
+        assertEquals(409, assign.getResponse().getStatus());
+
+        String body = """
+                {"actionType":"WORK_ORDER_ASSIGNMENT","targetType":"workOrder","targetId":"%s",
+                 "reason":"当前没有匹配维修技能","targetVersion":"%d"}
+                """.formatted(order, getWorkOrderVersion(order));
+        MvcResult approval = signedPost("/internal/agent-tools/request-approval", body,
+                registerWorkOrderAgentRun("skill-approval", order), "approve-skill-" + order);
+        assertEquals(200, approval.getResponse().getStatus());
+        assertTrue(approval.getResponse().getContentAsString().contains("PENDING_APPROVAL"));
+        assertNull(seed().queryForObject("SELECT assigned_repairer_id FROM work_order WHERE id=?", UUID.class, order));
+    }
+
+    @Test
+    void twoAutomaticAssignmentsCannotExceedOneAvailableSlot() throws Exception {
+        configureRepairSkill("ELECTRICAL", true, 1);
+        UUID firstOrder = seedClassifiedOrder("ELECTRICAL");
+        UUID secondOrder = seedClassifiedOrder("ELECTRICAL");
+        var start = new CountDownLatch(1);
+        ExecutorService workers = Executors.newFixedThreadPool(2);
+        try {
+            var first = workers.submit(() -> {
+                assertTrue(start.await(5, TimeUnit.SECONDS));
+                return assignClassifiedOrder(firstOrder).getResponse().getStatus();
+            });
+            var second = workers.submit(() -> {
+                assertTrue(start.await(5, TimeUnit.SECONDS));
+                return assignClassifiedOrder(secondOrder).getResponse().getStatus();
+            });
+            start.countDown();
+            assertEquals(List.of(200, 409),
+                    List.of(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS))
+                            .stream().sorted().toList());
+        } finally {
+            workers.shutdownNow();
+        }
+        assertEquals(1, seed().queryForObject("""
+                SELECT count(*) FROM work_order WHERE assigned_repairer_id=?
+                  AND status IN ('PENDING_ACCEPTANCE', 'IN_PROGRESS')
+                """, Integer.class, repairerId));
+    }
+
+    @Test
+    void automaticAssignmentWaitsForAccountDisableAndRechecksEligibility() throws Exception {
+        configureRepairSkill("LOCK_HARDWARE", true, 1);
+        UUID order = seedClassifiedOrder("LOCK_HARDWARE");
+        ExecutorService worker = Executors.newSingleThreadExecutor();
+        try (var change = seed().getDataSource().getConnection()) {
+            change.setAutoCommit(false);
+            int writerPid;
+            try (var pidQuery = change.prepareStatement("SELECT pg_backend_pid()");
+                 var rows = pidQuery.executeQuery()) {
+                assertTrue(rows.next());
+                writerPid = rows.getInt(1);
+            }
+            try (var update = change.prepareStatement("UPDATE internal_account SET status='DISABLED' WHERE id=?")) {
+                update.setObject(1, repairerId);
+                assertEquals(1, update.executeUpdate());
+            }
+
+            var assignment = worker.submit(() -> assignClassifiedOrder(order));
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
+            boolean waiting;
+            do {
+                waiting = Boolean.TRUE.equals(seed().queryForObject("""
+                        SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid)))
+                        """, Boolean.class, writerPid));
+                if (!waiting) Thread.sleep(25);
+            } while (!waiting && !assignment.isDone() && System.nanoTime() < deadline);
+            assertTrue(waiting, "自动派单应等待维修账号状态写入释放行锁");
+            change.commit();
+            assertEquals(409, assignment.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+        } finally {
+            worker.shutdownNow();
+        }
+        assertNull(seed().queryForObject("SELECT assigned_repairer_id FROM work_order WHERE id=?", UUID.class, order));
+    }
+
+    private UUID seedClassifiedOrder(String skill) {
+        UUID order = seedWorkOrder("PENDING_ASSIGNMENT", "NORMAL");
+        seed().update("""
+                UPDATE work_order SET category=?, recommended_repairer_id=?, classified_at=now(),
+                    classification_confidence=0.95 WHERE id=?
+                """, skill, repairerId, order);
+        return order;
+    }
+
+    private MvcResult assignClassifiedOrder(UUID order) throws Exception {
+        String body = """
+                {"workOrderId":"%s","repairerId":"%s","reason":"主专长匹配","targetVersion":%d}
+                """.formatted(order, repairerId, getWorkOrderVersion(order));
+        return signedPost("/internal/agent-tools/auto-assign-work-order", body,
+                registerWorkOrderAgentRun("skill-assign", order), "assign-skill-" + order);
+    }
+
+    @Test
     @Order(4)
     void requestApproval_emergency_success_returnsPendingApproval() throws Exception {
         // Given: 分类为 EMERGENCY 的工单
@@ -330,7 +435,7 @@ class AgentToolE2EIntegrationTest {
         Integer v0 = getWorkOrderVersion(workOrderId);
 
         // 分类为 EMERGENCY
-        UUID classifyRunId = registerWorkOrderAgentRun("pre-emergency");
+        UUID classifyRunId = registerWorkOrderAgentRun("pre-emergency", workOrderId);
         String classifyBody = String.format(
                 "{\"workOrderId\":\"%s\",\"category\":\"紧急\",\"riskLevel\":\"EMERGENCY\","
                         + "\"recommendationReason\":\"紧急工单\",\"confidence\":0.90,\"targetVersion\":%d}",
@@ -339,7 +444,7 @@ class AgentToolE2EIntegrationTest {
 
         // request-approval
         Integer v1 = getWorkOrderVersion(workOrderId);
-        UUID approvalRunId = registerWorkOrderAgentRun("approval");
+        UUID approvalRunId = registerWorkOrderAgentRun("approval", workOrderId);
         String approvalBody = String.format(
                 "{\"actionType\":\"WORK_ORDER_ASSIGNMENT\",\"targetType\":\"workOrder\","
                         + "\"targetId\":\"%s\",\"reason\":\"EMERGENCY 紧急审批\","
@@ -373,7 +478,7 @@ class AgentToolE2EIntegrationTest {
         Integer v0 = getWorkOrderVersion(workOrderId);
 
         // 分类为 L3_RISK
-        UUID classifyRunId = registerWorkOrderAgentRun("pre-l3");
+        UUID classifyRunId = registerWorkOrderAgentRun("pre-l3", workOrderId);
         String classifyBody = String.format(
                 "{\"workOrderId\":\"%s\",\"category\":\"燃气\",\"riskLevel\":\"L3_RISK\","
                         + "\"l3Reason\":\"燃气泄漏高风险\",\"confidence\":0.99,\"targetVersion\":%d}",
@@ -382,7 +487,7 @@ class AgentToolE2EIntegrationTest {
 
         // request-approval 应失败
         Integer v1 = getWorkOrderVersion(workOrderId);
-        UUID l3RunId = registerWorkOrderAgentRun("l3");
+        UUID l3RunId = registerWorkOrderAgentRun("l3", workOrderId);
         String approvalBody = String.format(
                 "{\"actionType\":\"WORK_ORDER_ASSIGNMENT\",\"targetType\":\"workOrder\","
                         + "\"targetId\":\"%s\",\"reason\":\"L3 尝试审批\","
@@ -922,7 +1027,7 @@ class AgentToolE2EIntegrationTest {
     @Test
     void invalidHttpRequest_writesExactlyOneRejectedAudit() throws Exception {
         UUID workOrderId = seedWorkOrder("PENDING_ASSIGNMENT", "NORMAL");
-        UUID runId = registerWorkOrderAgentRun("invalid-http");
+        UUID runId = registerWorkOrderAgentRun("invalid-http", workOrderId);
 
         // Body is deserializable but missing required @NotNull workOrderId
         String body = "{\"category\":\"水管\",\"riskLevel\":\"NORMAL\","
@@ -952,7 +1057,7 @@ class AgentToolE2EIntegrationTest {
     @Test
     void missingIdempotencyHeader_writesExactlyOneRejectedAudit() throws Exception {
         UUID workOrderId = seedWorkOrder("PENDING_ASSIGNMENT", "NORMAL");
-        UUID runId = registerWorkOrderAgentRun("no-idem");
+        UUID runId = registerWorkOrderAgentRun("no-idem", workOrderId);
 
         // 记录请求前幂等记录数
         Long beforeIdemCount = seed().queryForObject(
@@ -993,7 +1098,7 @@ class AgentToolE2EIntegrationTest {
     @Test
     void invalidApprovalCombination_writesExactlyOneRejectedAudit() throws Exception {
         UUID workOrderId = seedWorkOrder("PENDING_ASSIGNMENT", "NORMAL");
-        UUID runId = registerWorkOrderAgentRun("invalid-approval");
+        UUID runId = registerWorkOrderAgentRun("invalid-approval", workOrderId);
         String idemKey = "idem-invalid-approval-" + runId;
 
         // 记录请求前状态

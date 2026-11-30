@@ -72,7 +72,7 @@ class CollectionReminderBatchMigrationTest {
 
     @Test
     void incrementalUpgradePreservesExistingTaskAndEnablesForceRls() throws SQLException {
-        assertEquals(20, incrementalCount, "从 V32 升级时完整执行 V33 至 V52");
+        assertEquals(22, incrementalCount, "从 V32 升级时完整执行 V33 至 V54");
         try (Connection connection = admin()) {
             assertEquals(1, scalar(connection, "SELECT count(*) FROM flyway_schema_history WHERE success "
                     + "AND version='44' AND script='V44__staff_finance_demo_conversation.sql'"));

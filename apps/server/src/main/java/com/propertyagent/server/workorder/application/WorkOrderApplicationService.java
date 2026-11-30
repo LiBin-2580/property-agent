@@ -13,12 +13,16 @@ import com.propertyagent.server.workorder.api.AgentWorkOrderService;
 import com.propertyagent.server.workorder.api.ManualWorkOrderCommands;
 import com.propertyagent.server.workorder.api.ApprovedWorkOrderAssignment;
 import com.propertyagent.server.workorder.api.StaffWorkOrderQueryPort;
+import com.propertyagent.server.workorder.api.RepairDispatchEligibility;
 import com.propertyagent.server.workorder.api.WorkOrderAssignmentPayload;
 import com.propertyagent.server.property.api.UnitOwnerBindingQueryService;
 import com.propertyagent.server.property.api.ConversationUnitQueryService;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
+import com.propertyagent.server.workorder.api.WorkOrderAttachmentsReadyEvent;
+import com.propertyagent.server.workorder.api.WorkOrderAttachmentTimeout;
 import com.propertyagent.server.workorder.api.WorkOrderCreatedEvent;
+import com.propertyagent.server.workorder.api.WorkOrderRepairAttachments;
 import com.propertyagent.server.workorder.domain.WorkOrder;
 import com.propertyagent.server.workorder.domain.WorkOrderAssignment;
 import com.propertyagent.server.workorder.domain.WorkOrderAttachment;
@@ -64,11 +68,13 @@ import java.util.UUID;
 /** M5-1 work-order creation, query and atomic image upload service. */
 @Service
 public class WorkOrderApplicationService implements WorkOrderApprovalExecutionService, AgentWorkOrderService,
-        StaffWorkOrderQueryPort {
+        StaffWorkOrderQueryPort, WorkOrderAttachmentTimeout, WorkOrderRepairAttachments {
     private static final Logger log = LoggerFactory.getLogger(WorkOrderApplicationService.class);
     private static final Set<String> MIME = Set.of("image/jpeg", "image/png", "image/webp");
     private static final long MAX_BYTES = 10L * 1024 * 1024;
     private static final int MAX_FILES = 9;
+    private static final int MAX_CLASSIFICATION_IMAGES = 2;
+    private static final long ATTACHMENT_WAIT_SECONDS = 120;
     private static final DateTimeFormatter NO_DATE = DateTimeFormatter.ofPattern("yyyyMMdd").withZone(ZoneOffset.UTC);
     private final WorkOrderRepository repository;
     private final Clock clock;
@@ -83,6 +89,7 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
     private final org.springframework.context.ApplicationEventPublisher events;
     private final WorkItemService workItemService;
     private final RepairerQueryService repairers;
+    private final RepairDispatchEligibility dispatchEligibility;
     private final ObjectMapper objectMapper;
     private final WorkOrderApprovalCoordinationPort approvalCoordination;
     private final ConversationWorkOrderSourceRepository conversationSources;
@@ -91,7 +98,7 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
             CurrentActorService actors, ConversationUnitQueryService units, OwnerAccountQueryService owners,
             InternalAccountQueryService staff, MinioClient minio, ObjectStorageProperties storage, JdbcTemplate jdbc,
             org.springframework.context.ApplicationEventPublisher events, WorkItemService workItemService,
-            RepairerQueryService repairers, ObjectMapper objectMapper,
+            RepairerQueryService repairers, RepairDispatchEligibility dispatchEligibility, ObjectMapper objectMapper,
             WorkOrderApprovalCoordinationPort approvalCoordination,
             ConversationWorkOrderSourceRepository conversationSources) {
         this.repository = repository; this.clock = clock; this.bindings = bindings; this.actors = actors;
@@ -99,6 +106,7 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         this.minio = minio; this.storage = storage; this.jdbc = jdbc; this.events = events;
         this.workItemService = workItemService;
         this.repairers = repairers;
+        this.dispatchEligibility = dispatchEligibility;
         this.objectMapper = objectMapper;
         this.approvalCoordination = approvalCoordination;
         this.conversationSources = conversationSources;
@@ -167,18 +175,83 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
     }
 
     @Transactional
-    public WorkOrderDtos.CreationResult createOwnerWorkOrder(WorkOrderDtos.CreateWorkOrderRequest request, String key) {
+    public WorkOrderDtos.CreationResult createOwnerWorkOrder(WorkOrderDtos.CreateOwnerWorkOrderRequest ownerRequest, String key) {
         TenantContext ctx = context(); repository.activateContext(ctx.tenantId(), ctx.communityId());
+        var request = ownerRequest.order();
         if (key == null || key.isBlank() || key.length() > 64) throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, "Idempotency-Key 必填且不超过 64 字符");
         if (ctx.operatorId() == null || !bindings.isBound(ctx.tenantId(), ctx.operatorId(), request.unitId())) throw notFound();
-        String hash = hash(request.unitId() + "|" + request.category() + "|" + request.description() + "|" + request.contactPhone());
+        String payload = request.unitId() + "|" + request.category() + "|" + request.description() + "|" + request.contactPhone();
+        boolean attachmentsPending = Boolean.TRUE.equals(ownerRequest.attachmentsPending());
+        String hash = hash(attachmentsPending ? payload + "|attachmentsPending" : payload);
         UUID existing = claimOrReplay(ctx.tenantId(), key, hash);
         if (existing != null) return new WorkOrderDtos.CreationResult(toOwnerResponse(repository.findWorkOrder(ctx.tenantId(), existing).orElseThrow()), true);
         WorkOrder wo = build(ctx, request); repository.insertWorkOrder(wo);
         recordEvent(ctx, wo.getId(), "CREATED", null, wo.getStatus(), "OWNER", ctx.operatorId(), "业主");
-        events.publishEvent(new WorkOrderCreatedEvent(ctx.tenantId(), ctx.communityId(), wo.getId(), wo.getNo()));
+        Instant deadline = null;
+        if (attachmentsPending) {
+            deadline = clock.instant().plusSeconds(ATTACHMENT_WAIT_SECONDS);
+            repository.beginAttachmentReadiness(ctx.tenantId(), ctx.communityId(), wo.getId(),
+                    ctx.operatorId(), deadline);
+        }
+        events.publishEvent(new WorkOrderCreatedEvent(ctx.tenantId(), ctx.communityId(), wo.getId(), wo.getNo(), deadline));
         completeIdempotency(ctx.tenantId(), key, wo.getId());
         return new WorkOrderDtos.CreationResult(toOwnerResponse(wo), false);
+    }
+
+    @Transactional
+    public void completeOwnerAttachments(UUID workOrderId, List<UUID> attachmentIds) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx.tenantId(), ctx.communityId());
+        WorkOrder wo = repository.findWorkOrderForUpdate(ctx.tenantId(), workOrderId).orElseThrow(this::notFound);
+        if (ctx.operatorId() == null || !bindings.isBound(ctx.tenantId(), ctx.operatorId(), wo.getUnitId())) {
+            throw notFound();
+        }
+        var pending = repository.pendingAttachments(ctx.tenantId(), ctx.communityId(), workOrderId);
+        if (pending.isEmpty()) return;
+        if (!ctx.operatorId().equals(pending.get().ownerId())) throw notFound();
+        if (!clock.instant().isBefore(pending.get().deadline())) {
+            finishAttachmentReadiness(ctx, wo, List.of());
+            return;
+        }
+        var owned = repository.listAttachments(ctx.tenantId(), workOrderId).stream()
+                .filter(attachment -> ctx.operatorId().equals(attachment.getUploadedBy()))
+                .map(WorkOrderAttachment::getId)
+                .toList();
+        if (attachmentIds.stream().distinct().count() != attachmentIds.size() || !owned.containsAll(attachmentIds)) {
+            throw invalidFile("附件必须为本次报修已上传的图片，且不能重复");
+        }
+        finishAttachmentReadiness(ctx, wo, attachmentIds.stream().limit(MAX_CLASSIFICATION_IMAGES).toList());
+    }
+
+    @Override
+    @Transactional
+    public void expire(UUID workOrderId) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx.tenantId(), ctx.communityId());
+        var order = repository.findWorkOrderForUpdate(ctx.tenantId(), workOrderId);
+        if (order.isEmpty()) return;
+        var pending = repository.pendingAttachments(ctx.tenantId(), ctx.communityId(), workOrderId);
+        if (pending.isPresent() && !clock.instant().isBefore(pending.get().deadline())) {
+            finishAttachmentReadiness(ctx, order.get(), List.of());
+        }
+    }
+
+    private void finishAttachmentReadiness(TenantContext ctx, WorkOrder workOrder, List<UUID> attachmentIds) {
+        boolean actionable = WorkOrder.STATUS_PENDING_ASSIGNMENT.equals(workOrder.getStatus())
+                && !workOrder.isCancelRequested() && workOrder.getClassifiedAt() == null;
+        if (repository.resolveAttachmentReadiness(ctx.tenantId(), ctx.communityId(), workOrder.getId(),
+                actionable ? attachmentIds : List.of()) && actionable) {
+            events.publishEvent(new WorkOrderAttachmentsReadyEvent(ctx.tenantId(), ctx.communityId(), workOrder.getId()));
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<UUID> resolvedIds(UUID tenantId, UUID communityId, UUID workOrderId) {
+        TenantContext ctx = context();
+        if (!ctx.tenantId().equals(tenantId) || !ctx.communityId().equals(communityId)) return List.of();
+        repository.activateContext(tenantId, communityId);
+        return repository.resolvedAttachmentIds(tenantId, communityId, workOrderId);
     }
 
     @Transactional(readOnly = true)
@@ -810,9 +883,8 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
      * 3. 版本匹配
      * 4. 已完成分类（classified_at IS NOT NULL）
      * 5. 分类置信度 >= 0.85
-     * 6. 维修人员 ACTIVE
+     * 6. 当前唯一可用技能候选且为主专长，锁定技能档案后复核负荷
      * 7. 请求 repairerId = 工单推荐人 recommended_repairer_id
-     * 8. 推荐人不在拒单历史
      * 任一不满足返回具体冲突码，禁止相信 Agent 自报结果。</p>
      */
     @Override
@@ -821,7 +893,7 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
                                                         String reason, long targetVersion) {
         TenantContext ctx = context();
         repository.activateContext(ctx.tenantId(), ctx.communityId());
-        WorkOrder wo = repository.findWorkOrder(ctx.tenantId(), workOrderId).orElseThrow(this::notFound);
+        WorkOrder wo = repository.findWorkOrderForUpdate(ctx.tenantId(), workOrderId).orElseThrow(this::notFound);
         // 条件 1：状态校验
         if (!WorkOrder.STATUS_PENDING_ASSIGNMENT.equals(wo.getStatus())) {
             throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "工单状态不允许派单");
@@ -844,28 +916,14 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
             throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
                     "分类置信度不足（需要 >= 0.85），不可自动派单");
         }
-        // 条件 6：维修人员 ACTIVE
-        if (repairerId == null || !repairers.isActiveRepairer(ctx.tenantId(), ctx.communityId(), repairerId)) {
-            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "维修人员不可用");
-        }
-        // 条件 6.5：有效候选恰好为 1 人
-        var activeCandidates = repairers.listActiveRepairers(ctx.tenantId(), ctx.communityId());
-        if (activeCandidates.size() != 1) {
+        var candidates = dispatchEligibility.matching(ctx, workOrderId, wo.getCategory(), true);
+        if (candidates.size() != 1 || !candidates.get(0).isPrimary(wo.getCategory())
+                || !candidates.get(0).accountId().equals(repairerId)) {
             throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
-                    "有效候选人数不为 1（当前 " + activeCandidates.size() + "），不可自动派单");
+                    "当前没有唯一匹配主专长且可接单的维修人员，不可自动派单");
         }
-        // 条件 7：请求 repairerId 必须等于工单推荐人
-        if (wo.getRecommendedRepairerId() == null || !wo.getRecommendedRepairerId().equals(repairerId)) {
-            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
-                    "请求的维修人员与工单推荐人不一致");
-        }
-        // 条件 8：推荐人不在拒单历史
-        boolean inRejectedHistory = repository.listAssignments(ctx.tenantId(), workOrderId).stream()
-                .anyMatch(a -> WorkOrderAssignment.STATUS_REJECTED.equals(a.getStatus())
-                        && repairerId.equals(a.getRepairerId()));
-        if (inRejectedHistory) {
-            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
-                    "推荐维修人员存在拒单历史，不可自动派单");
+        if (!repairerId.equals(wo.getRecommendedRepairerId())) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "请求的维修人员与工单推荐人不一致");
         }
         // L1 直接派单
         if (repository.assignRepairer(ctx.tenantId(), workOrderId, repairerId, targetVersion, null) == 0) {
@@ -905,30 +963,18 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         if (versionNumber(wo) != targetVersion) {
             throw versionConflict();
         }
-        // L2 条件检查
-        boolean isEmergency = WorkOrder.RISK_EMERGENCY.equals(wo.getRiskLevel());
-        boolean isL3 = WorkOrder.RISK_L3.equals(wo.getRiskLevel());
-        var activeCandidatesList = repairers.listActiveRepairers(ctx.tenantId(), ctx.communityId());
-        boolean noCandidates = activeCandidatesList.isEmpty();
-        boolean multipleCandidates = activeCandidatesList.size() > 1;
-        boolean lowConfidence = wo.getClassificationConfidence() == null
-                || wo.getClassificationConfidence().doubleValue() < 0.85;
-        boolean rejectedRecommendation = wo.getRecommendedRepairerId() != null
-                && repository.listAssignments(ctx.tenantId(), workOrderId).stream()
-                        .anyMatch(a -> WorkOrderAssignment.STATUS_REJECTED.equals(a.getStatus())
-                                && wo.getRecommendedRepairerId().equals(a.getRepairerId()));
-        boolean recommendationMatch = wo.getRecommendedRepairerId() != null
-                && !noCandidates && !multipleCandidates
-                && wo.getRecommendedRepairerId().equals(activeCandidatesList.get(0).id());
         // L3 必须直接拒绝，不可创建审批（应走 HUMAN_TASK）
-        if (isL3) {
+        if (WorkOrder.RISK_L3.equals(wo.getRiskLevel())) {
             throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
                     "L3 高风险必须转人工，不可创建审批");
         }
-        // 以下任一条件满足方可创建 L2 审批
-        boolean allowed = isEmergency || noCandidates || multipleCandidates
-                || lowConfidence || rejectedRecommendation || !recommendationMatch;
-        if (!allowed) {
+        var candidates = dispatchEligibility.matching(ctx, workOrderId, wo.getCategory(), false);
+        boolean hasUniquePrimaryRecommendation = candidates.size() == 1
+                && candidates.get(0).isPrimary(wo.getCategory())
+                && candidates.get(0).accountId().equals(wo.getRecommendedRepairerId());
+        boolean confident = wo.getClassificationConfidence() != null
+                && wo.getClassificationConfidence().doubleValue() >= 0.85;
+        if (WorkOrder.RISK_NORMAL.equals(wo.getRiskLevel()) && hasUniquePrimaryRecommendation && confident) {
             throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
                     "当前条件满足 L1 自动派单，无需审批");
         }

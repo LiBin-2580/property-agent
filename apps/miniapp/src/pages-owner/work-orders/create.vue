@@ -3,6 +3,7 @@ import { onShow } from '@dcloudio/uni-app'
 import { computed, ref } from 'vue'
 
 import {
+  completeOwnerWorkOrderAttachments,
   createOwnerWorkOrder,
   uploadOwnerWorkOrderImages,
 } from '@/api/ownerApi'
@@ -66,11 +67,14 @@ function removeImage(index: number): void {
 }
 
 async function submit(): Promise<void> {
+  if (submitting.value) return
+  const selectedImages = [...images.value]
   const body = {
     unitId: selectedUnit.value?.unitId ?? '',
     category: category.value.trim() || undefined,
     description: description.value.trim(),
     contactPhone: contactPhone.value.trim(),
+    attachmentsPending: selectedImages.length ? true : undefined,
   }
   const validation = validateOwnerWorkOrderDraft(body)
   if (validation) {
@@ -82,15 +86,30 @@ async function submit(): Promise<void> {
   try {
     const created = await createOwnerWorkOrder(body, submissionKey.value)
     let attachmentFailed = false
-    if (images.value.length) {
+    let completionFailed = false
+    if (selectedImages.length) {
+      const attachmentIds: string[] = []
+      for (const image of selectedImages) {
+        try {
+          const files = await uploadOwnerWorkOrderImages(created.id, [image.path])
+          if (files.length) attachmentIds.push(...files.map((file) => file.fileId))
+          else attachmentFailed = true
+        } catch {
+          attachmentFailed = true
+        }
+      }
       try {
-        await uploadOwnerWorkOrderImages(created.id, images.value.map((image) => image.path))
+        await completeOwnerWorkOrderAttachments(created.id, { attachmentIds })
       } catch {
-        attachmentFailed = true
+        completionFailed = true
       }
     }
-    if (attachmentFailed) {
-      await uni.showModal({ title: '报修已创建', content: '工单已创建，但部分附件上传失败。请在详情页补充材料。', showCancel: false })
+    if (attachmentFailed || completionFailed) {
+      const issues = [
+        attachmentFailed ? '部分图片未上传成功，可在详情页查看已保存的附件。' : '',
+        completionFailed ? '附件状态未确认，系统稍后会处理工单。' : '',
+      ]
+      await uni.showModal({ title: '报修已创建', content: issues.join(''), showCancel: false })
     } else {
       uni.showToast({ title: '报修已提交', icon: 'success' })
     }
@@ -139,7 +158,7 @@ onShow(initialize)
 .form-card { padding: 32rpx; }
 .field { display: block; margin-bottom: 28rpx; }
 .field-label { display: block; margin-bottom: 12rpx; color: var(--pa-text-muted); font-size: 24rpx; }
-.text-input,.picker-input,.textarea { width: 100%; border: 1rpx solid var(--pa-border); border-radius: 18rpx; background: #f8fafc; font-size: 27rpx; }
+.text-input,.picker-input,.textarea { width: 100%; border: 1rpx solid var(--pa-border); border-radius: 18rpx; background: var(--pa-surface-soft); font-size: 27rpx; }
 .text-input,.picker-input { height: 88rpx; padding: 0 24rpx; line-height: 88rpx; }
 .picker-input { display: flex; justify-content: space-between; color: var(--pa-text); }
 .textarea { min-height: 240rpx; padding: 22rpx 24rpx; line-height: 1.6; }
@@ -148,8 +167,8 @@ onShow(initialize)
 .image-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14rpx; }
 .image-item,.image-picker { position: relative; height: 180rpx; border-radius: 18rpx; overflow: hidden; }
 .image-item image { width: 100%; height: 100%; }
-.remove-image { position: absolute; top: 8rpx; right: 8rpx; display: flex; align-items: center; justify-content: center; width: 40rpx; height: 40rpx; border-radius: 50%; color: #fff; background: rgba(15, 23, 42, .72); font-size: 30rpx; }
-.image-picker { display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 0; border: 2rpx dashed #b8c5d8; color: var(--pa-text-muted); background: #f8fafc; font-size: 23rpx; }
+.remove-image { position: absolute; top: 8rpx; right: 8rpx; display: flex; align-items: center; justify-content: center; width: 40rpx; height: 40rpx; border-radius: 50%; color: var(--pa-surface); background: rgba(27, 42, 43, .72); font-size: 30rpx; }
+.image-picker { display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 0; border: 2rpx dashed var(--pa-border-strong); color: var(--pa-text-muted); background: var(--pa-surface-soft); font-size: 23rpx; }
 .image-picker text:first-child { color: var(--pa-primary); font-size: 42rpx; }
-.submit-button { min-height: 92rpx; margin-top: 10rpx; border-radius: 20rpx; color: #fff; background: var(--pa-primary); font-size: 29rpx; font-weight: 750; }
+.submit-button { min-height: 92rpx; margin-top: 10rpx; border-radius: 20rpx; color: var(--pa-surface); background: var(--pa-primary); font-size: 29rpx; font-weight: 600; }
 </style>

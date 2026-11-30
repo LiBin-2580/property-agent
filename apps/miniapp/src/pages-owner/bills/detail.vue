@@ -73,6 +73,6 @@ onLoad((query) => {
 .detail-row text:last-child { color: var(--pa-text); text-align: right; }
 .detail-value { max-width: 65%; line-height: 1.55; }
 .notes-card { margin-top: 20rpx; padding: 28rpx; }
-.notes-title { display: block; font-size: 29rpx; font-weight: 750; }
+.notes-title { display: block; font-size: 29rpx; font-weight: 600; }
 .note { display: block; margin-top: 14rpx; color: var(--pa-text-muted); font-size: 24rpx; line-height: 1.55; }
 </style>

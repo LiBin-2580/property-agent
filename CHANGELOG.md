@@ -1,11 +1,11 @@
 ---
 title: 变更日志
 status: Active
-version: 1.22.18
+version: 1.22.19
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-11-27
+last_updated: 2026-11-30
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 已交付用户可见变化
@@ -21,6 +21,8 @@ related_documents:
 
 ## Unreleased
 ### Added
+
+- 业主报修支持上传故障图片并由维修 Agent 图文分类、按维修技能自动派单（P018 维修，V53/V54）：业主建单可附带 JPEG/PNG 故障图片（长边 ≤768、单张 ≤512 KiB，服务端重编码并清除元数据），声明待上传的报修由附件完成或约 2 分钟超时触发分类，同一工单只接受一次就绪决定、补传不重触发，旧客户端与无图报修沿用立即登记；维修 Agent 经统一模型网关以受控故障词与图片做受限图文分类，图片严格按 Run 源工单、租户与小区快照读取，视觉失败最多回退一次纯文本、图文冲突或线索不足降 L2、既有高危保持转人工，图片不进入模型日志；经理可在「账号管理 → 维修技能」配置同小区 ACTIVE 维修员主/辅专长、在岗与负荷上限，Java 在 L1 写入前锁定并实时复核技能、角色、负荷与拒单记录，唯一主专长匹配才自动派单，唯一辅专长、多候选或缺少档案进入 L2；`REPAIR_VISION_ENABLED` 默认关闭，关闭时回退纯文本分类且不外发原始描述。已通过本地 `npm run verify`（Java 1563 项无失败）与 `verify:security`、负责人独立 Review、门锁工单上传 → `LOCK_HARDWARE` 分类 → 唯一派单 → 接单冒烟及 12 个漏水样本回归。
 
 - LLM Wiki 多 Agent 检索扩展与多受众调试沙盒（P018 Phase 3，零 DB Migration）：员工工作对话 `kb.article.search` 升级为检索已发布修订版与章节（SQL 全量直查 + 4,000 字预览、支持 `pageType`、仅返回调用方可见受众与修订版号/章节锚点），工具目录升至 `staff-query-tools-v7`（保留 `V6`～`V1` 历史只读兼容）并向 `ROLE-001/002/003` 开放（严格复用库内活角色与 FORCE RLS），在 `internal_wiki_outbound_enabled=false` 时自动降级仅查对外公开 `OWNER` 知识并显式声明；维修（`AGENT-002`）与追缴（`AGENT-003`）接入共享 3.0 秒软超时单步轻量 Wiki 检索（2 页/4,000 字、`RunQuota(calls=4, input=12000)` 与主决策安全垫、外发关闭静默跳过返 `200 skippedReason`、升级 `wo-v2`/`col-v2` 并修复 `description=""` 与 `disputeId` 历史缺口，维修 L3/L2/8 条件、追缴 D30 确定性模板与 `record-payment-promise` 回执不可破坏且不写 `knowledge_gap`）；管理端「检索调试沙盒」（仅 `ROLE-001`）扩展为 `OWNER / STAFF / REPAIR / COLLECTION` 多受众生产同构演练（`STAFF` 支持 `simulateRole`、非 `OWNER` 强校验内部外发开关，关闭返 `403 EXTERNAL_SEND_DISABLED` 并引导前往开关），同步修正 `internal_wiki_outbound_enabled` 说明文案。已通过 Java 141/141、Python 955/955（`ruff`/`mypy` 0 错）、Web 446/446、真实 `deepseek-flash` 11/11 Live Eval、Level C 双轴独立评审差量复审 PASS 及负责人 2026-11-27 手工视觉验收（`verify:security` 由远端 CI 补跑）。
 

@@ -68,7 +68,7 @@ onShow(load)
       <PageState v-if="!items.length" type="empty" message="当前没有分配给你的维修工单" />
       <view v-else class="task-list">
         <button v-for="item in items.slice(0, 3)" :key="item.id" class="surface-card task-card" @click="openOrder(item.id)">
-          <view class="task-row"><text class="task-no">{{ item.no ?? item.id }}</text><text class="status-badge">{{ repairWorkOrderStatusLabel(item.status) }}</text></view>
+          <view class="task-row"><text class="task-no">{{ item.no ?? item.id }}</text><text :class="['status-badge', item.status.toLowerCase()]">{{ repairWorkOrderStatusLabel(item.status) }}</text></view>
           <text class="task-unit">{{ item.unitName ?? item.unitAddress ?? '房屋信息待补充' }}</text>
           <text class="task-desc">{{ item.description ?? item.category ?? '暂无问题描述' }}</text>
         </button>
@@ -84,8 +84,16 @@ onShow(load)
 .task-list { display: grid; gap: 16rpx; }
 .task-card { display: block; width: 100%; margin: 0; padding: 28rpx; text-align: left; }
 .task-row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
-.task-no { font-size: 28rpx; font-weight: 750; }
-.status-badge { flex: none; padding: 7rpx 13rpx; border-radius: 999rpx; color: var(--pa-primary); background: var(--pa-primary-soft); font-size: 20rpx; }
+.task-no { font-size: 28rpx; font-weight: 600; }
+.status-badge { flex: none; padding: 7rpx 13rpx; border-radius: 999rpx; color: var(--pa-text-muted); background: var(--pa-surface-soft); font-size: 20rpx; font-weight: 500; }
+.status-badge.pending_info,
+.status-badge.pending_assignment,
+.status-badge.pending_acceptance { color: var(--pa-warning); background: var(--pa-warning-soft); }
+.status-badge.in_progress,
+.status-badge.pending_inspection { color: var(--pa-success); background: var(--pa-success-soft); }
+.status-badge.closed,
+.status-badge.cancelled,
+.status-badge.rejected { color: var(--pa-text-muted); background: var(--pa-surface-soft); }
 .task-unit { display: block; margin-top: 14rpx; color: var(--pa-text-muted); font-size: 23rpx; }
 .task-desc { display: block; margin-top: 10rpx; font-size: 26rpx; line-height: 1.55; }
 </style>

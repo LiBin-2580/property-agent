@@ -6,11 +6,16 @@ Chat Completions，结构化输出与图片输入在 M4 扩展。
 
 from __future__ import annotations
 
+import base64
+from binascii import Error as Base64Error
 from enum import StrEnum
+from typing import Literal, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 DEFAULT_MODEL = "deepseek-flash"
+MAX_INLINE_IMAGE_BYTES = 512 * 1024
+MAX_INLINE_IMAGES = 2
 
 
 # ==================== 请求/响应基础模型 ====================
@@ -58,16 +63,62 @@ class ResponseFormat(BaseModel):
     type: str = Field(default="json_object", pattern="^(json_object|text)$")
 
 
+class InlineImage(BaseModel):
+    """Bounded, already sanitized PNG or JPEG bytes for an outbound model request."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
+
+    media_type: Literal["image/jpeg", "image/png"]
+    base64_data: str = Field(
+        min_length=4, max_length=4 * ((MAX_INLINE_IMAGE_BYTES + 2) // 3), repr=False
+    )
+
+    @model_validator(mode="after")
+    def validate_image(self) -> Self:
+        try:
+            data = base64.b64decode(self.base64_data, validate=True)
+        except (Base64Error, ValueError):
+            raise ValueError("Invalid inline image encoding") from None
+        if (
+            len(data) > MAX_INLINE_IMAGE_BYTES
+            or base64.b64encode(data).decode("ascii") != self.base64_data
+        ):
+            raise ValueError("Invalid inline image size or encoding")
+        if self.media_type == "image/jpeg":
+            matches = data.startswith(b"\xff\xd8\xff") and data.endswith(b"\xff\xd9")
+        else:
+            matches = data.startswith(b"\x89PNG\r\n\x1a\n") and data.endswith(
+                b"\x00\x00\x00\x00IEND\xaeB\x60\x82"
+            )
+        if not matches:
+            raise ValueError("Inline image signature does not match its media type")
+        return self
+
+
 class StructuredRequest(BaseModel):
     """带结构化输出的模型请求（M4 JSON mode + Schema 校验）。"""
 
+    model_config = ConfigDict(hide_input_in_errors=True)
+
     model: str = DEFAULT_MODEL
     messages: list[ModelMessage]
+    images: tuple[InlineImage, ...] = Field(
+        default=(), max_length=MAX_INLINE_IMAGES, exclude=True, repr=False
+    )
     response_format: ResponseFormat = Field(default_factory=ResponseFormat)
     temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     max_tokens: int = Field(default=1500, ge=1, le=16384)
     prompt_version: str = Field(default="v1", description="Prompt 模板版本")
     schema_version: str = Field(default="v1", description="输出 Schema 版本")
+
+    @model_validator(mode="after")
+    def validate_image_message(self) -> Self:
+        roles = [message.role for message in self.messages]
+        if self.images and roles not in (["user"], ["system", "user"]):
+            raise ValueError(
+                "Inline images require one user message, optionally preceded by system"
+            )
+        return self
 
 
 # ==================== 稳定错误分类 ====================

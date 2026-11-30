@@ -1,40 +1,45 @@
 :root {
   /* Brand and AI */
-  --color-brand-50: #eef1ff;
-  --color-brand-100: #e1e6ff;
-  --color-brand-200: #c7d0ff;
-  --color-brand-500: #5267e8;
-  --color-brand-600: #4054d6;
-  --color-brand-700: #3445b5;
-  --color-ai-50: #eafafa;
-  --color-ai-100: #d5f4f5;
-  --color-ai-500: #18a7b5;
-  --color-ai-600: #087783;
-  --color-nav: #0c1424;
+  --color-brand-50: #edf2ef;
+  --color-brand-100: #dbe7e2;
+  --color-brand-200: #bed4cc;
+  --color-brand-500: #3f6f66;
+  --color-brand-600: #2b5750;
+  --color-brand-700: #1f403c;
+  --color-ai-50: #e7f1ee;
+  --color-ai-100: #d3e6e0;
+  --color-ai-500: #3b7f74;
+  --color-ai-600: #2a5d55;
+  --color-nav: #19312f;
 
-  /* Neutral */
-  --color-text-primary: #182230;
-  --color-text-regular: #475467;
-  --color-text-secondary: #667085;
-  --color-text-placeholder: #98a2b3;
-  --color-border: #e5eaf2;
-  --color-border-strong: #d7deea;
-  --color-page: #f4f6fa;
-  --color-surface: #ffffff;
-  --color-surface-soft: #f8fafc;
+  /* Action: the one warm signal for "a human must act here". */
+  --color-action: #b45333;
+  --color-action-deep: #8b3c24;
+  --color-action-soft: #f4e2d8;
+
+  /* Neutral — warm lime plaster and stone, not blue-grey. */
+  --color-text-primary: #1b2a2b;
+  --color-text-regular: #3f5351;
+  --color-text-secondary: #5d6f6b;
+  --color-text-placeholder: #8b9994;
+  --color-border: #d6cebe;
+  --color-border-strong: #b9af9c;
+  --color-page: #f4f0e6;
+  --color-surface: #fcfaf3;
+  --color-surface-soft: #e9e3d6;
 
   /* Business semantics */
-  --color-success: #12a66a;
-  --color-success-soft: #e9f8f1;
-  --color-success-text: #087b4b;
-  --color-warning: #e58a0a;
-  --color-warning-soft: #fff5df;
-  --color-warning-text: #9a5800;
-  --color-danger: #b42332;
-  --color-danger-soft: #fff0f1;
-  --color-danger-text: #b42332;
-  --color-info: #4054d6;
-  --color-info-soft: #eef1ff;
+  --color-success: #2e6a50;
+  --color-success-soft: #e1efe6;
+  --color-success-text: #245640;
+  --color-warning: #8a5b1b;
+  --color-warning-soft: #f3e7cf;
+  --color-warning-text: #714a16;
+  --color-danger: #963b31;
+  --color-danger-soft: #f3dfda;
+  --color-danger-text: #7f322a;
+  --color-info: #3b6470;
+  --color-info-soft: #e0edf0;
 
   /* Spacing */
   --spacing-1: 4px;
@@ -55,8 +60,8 @@
   --radius-pill: 999px;
 
   /* Elevation and focus */
-  --shadow-sm: 0 2px 8px rgba(17, 24, 39, 0.05);
-  --shadow-md: 0 12px 32px rgba(30, 42, 80, 0.1);
+  --shadow-sm: 0 6px 20px rgba(44, 39, 30, 0.06);
+  --shadow-md: 0 18px 48px rgba(37, 33, 25, 0.11);
   --shadow-focus: 0 0 0 3px var(--color-brand-600);
 
   /* Desktop typography */
@@ -84,8 +89,8 @@
   --font-size-mobile-secondary: 12px;
   --font-size-mobile-caption: 10px;
 
-  --font-family-base: 'Inter', 'PingFang SC', 'Microsoft YaHei', system-ui,
-    -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-family-base: 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI',
+    'Microsoft YaHei', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 
   /* Motion */
   --duration-interaction: 150ms;
@@ -122,33 +127,97 @@
   --font-family-display: var(--font-family-base);
 }
 
-/* P014 管理端原型局部视觉：路由离开管理端后，共享移动端 Token 自动恢复。 */
+/* 管理端仍沿用紧凑原型几何，但颜色与材质改为万象智枢的青砖/月白体系。 */
 html:root:has(.admin-layout) {
-  --color-brand-50: #eff6ff;
-  --color-brand-100: #dceaff;
-  --color-brand-200: #aec9ff;
-  --color-brand-500: #2e7ef7;
-  --color-brand-600: #1859f4;
-  --color-brand-700: #1248c7;
-  --color-info: var(--color-brand-600);
-  --color-info-soft: var(--color-brand-50);
-  --color-nav: #0d1a30;
-  --color-page: #f3f7fd;
-  --color-border: #dfe7f2;
-  --color-surface-soft: #f5f8fc;
-  --color-text-primary: #10203d;
-  --color-text-regular: #405372;
-  --color-text-secondary: #60718e;
-  --color-admin-violet: #7e59f6;
-  --color-admin-nav-start: #0a1528;
-  --color-admin-nav-end: #0e1b31;
-  --color-admin-button-end: #1b4ee8;
-  --shadow-sm: 0 4px 16px rgba(33, 74, 130, 0.055);
-  --shadow-admin-button: 0 6px 14px rgba(24, 89, 244, 0.18);
+  --color-brand-50: #edf2ef;
+  --color-brand-100: #dbe7e2;
+  --color-brand-200: #bed4cc;
+  --color-brand-500: #3f6f66;
+  --color-brand-600: #2b5750;
+  --color-brand-700: #1f403c;
+  --color-info: #3b6470;
+  --color-info-soft: #e0edf0;
+  --color-nav: #19312f;
+  --color-page: #f4f0e6;
+  --color-border: #d6cebe;
+  --color-surface-soft: #e9e3d6;
+  --color-text-primary: #1b2a2b;
+  --color-text-regular: #3f5351;
+  --color-text-secondary: #5d6f6b;
+  --color-admin-violet: #8a6f3f;
+  --color-admin-nav-start: #142b29;
+  --color-admin-nav-end: #1f403c;
+  --color-admin-button-end: #8b3c24;
+  --shadow-sm: 0 6px 22px rgba(44, 39, 30, 0.06);
+  --shadow-admin-button: 0 8px 18px rgba(180, 83, 51, 0.18);
   --admin-content-inline: 26px;
   --admin-panel-padding: 15px;
   --admin-metric-icon-size: 61px;
   --admin-metric-value-size: 25px;
   --admin-panel-heading-size: 18px;
   --admin-header-blur: 12px;
+}
+
+/*
+ * P018 预览视觉：万象智枢。
+ * 来源为建筑自身的材料：青砖、月白灰泥、石青、铜绿、黄铜与朱砂。
+ * 这些 token 只服务三页预览，不替换现有共享品牌 token；朱砂只表示“需要人行动”。
+ */
+:root {
+  --p018-ink: #1b2a2b;
+  --p018-ink-soft: #3f5351;
+  --p018-ink-muted: #5d6f6b;
+  --p018-paper: #f4f0e6;
+  --p018-paper-raised: #fcfaf3;
+  --p018-paper-sunk: #e9e3d6;
+  --p018-paper-deep: #ded6c6;
+  --p018-border: #d6cebe;
+  --p018-border-strong: #b9af9c;
+  --p018-ridge: #19312f;
+  --p018-ridge-raised: #244542;
+  --p018-ridge-soft: #3d6560;
+  --p018-stone: #71847f;
+  --p018-stone-soft: #dbe1da;
+  --p018-accent: #b45333;
+  --p018-accent-deep: #8b3c24;
+  --p018-accent-soft: #f4e2d8;
+  --p018-brass: #b89457;
+  --p018-brass-soft: #f0e4c8;
+  --p018-sage: #6d8575;
+  --p018-sage-soft: #e2ece4;
+  --p018-success: #2e6a50;
+  --p018-success-soft: #e1efe6;
+  --p018-warning: #8a5b1b;
+  --p018-warning-soft: #f3e7cf;
+  --p018-danger: #963b31;
+  --p018-danger-soft: #f3dfda;
+  --p018-info: #3b6470;
+  --p018-info-soft: #e0edf0;
+  --p018-focus: #0a6b6b;
+  --p018-focus-inner: #fcfaf3;
+  --p018-glass-light: color-mix(in srgb, #fcfaf3 72%, transparent);
+  --p018-glass-lighter: color-mix(in srgb, #fcfaf3 48%, transparent);
+  --p018-glass-dark: color-mix(in srgb, #19312f 82%, transparent);
+  --p018-glass-dark-soft: color-mix(in srgb, #19312f 58%, transparent);
+  --p018-glass-border-light: color-mix(in srgb, #ffffff 58%, transparent);
+  --p018-glass-border-dark: color-mix(in srgb, #ffffff 14%, transparent);
+  --p018-specular: color-mix(in srgb, #ffffff 34%, transparent);
+  --p018-specular-soft: color-mix(in srgb, #ffffff 12%, transparent);
+  --p018-shadow-soft: 0 18px 40px rgba(44, 39, 30, 0.09);
+  --p018-shadow-lift: 0 24px 70px rgba(37, 33, 25, 0.14);
+  --p018-shadow-glass: 0 12px 40px rgba(25, 49, 47, 0.14);
+  --p018-highlight-line: color-mix(in srgb, #b89457 42%, transparent);
+  --p018-grid-line: color-mix(in srgb, #19312f 7%, transparent);
+  --p018-radius-xs: 8px;
+  --p018-radius-sm: 12px;
+  --p018-radius-md: 18px;
+  --p018-radius-lg: 26px;
+  --p018-radius-xl: 34px;
+  --p018-font-display: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Segoe UI', system-ui, sans-serif;
+  --p018-font-mono: ui-monospace, 'SFMono-Regular', 'Cascadia Code', 'Roboto Mono', monospace;
+  --p018-ease-out: cubic-bezier(0.2, 0.82, 0.22, 1);
+  --p018-ease-press: cubic-bezier(0.3, 0.05, 0.2, 1);
+  --p018-press: 110ms;
+  --p018-quick: 140ms;
+  --p018-overlay: 220ms;
 }

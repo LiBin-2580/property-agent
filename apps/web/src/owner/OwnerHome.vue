@@ -12,6 +12,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useOwnerAuthStore } from '@/stores/ownerAuth'
 import { getOwnerDashboardSummary } from '@property-agent/api-client'
+import AppNavIcon from '@/shared/brand/AppNavIcon.vue'
 
 const ownerAuth = useOwnerAuthStore()
 const router = useRouter()
@@ -76,25 +77,25 @@ onMounted(loadSummary)
     </div>
 
     <!-- 业务状态摘要 -->
-    <el-alert v-if="summaryError" title="部分数据暂不可用" type="warning" show-icon :closable="false" style="margin-bottom: 12px;" />
+    <el-alert v-if="summaryError" title="部分数据暂不可用" type="warning" show-icon :closable="false" class="summary-alert" />
     <div v-loading="summaryLoading" class="summary-grid">
       <el-card class="summary-card" shadow="hover" @click="router.push('/owner/bills')">
         <el-badge :value="outstandingBillCount" :hidden="outstandingBillCount === 0" :max="99">
-          <div class="summary-icon">💰</div>
+          <div class="summary-icon"><AppNavIcon name="bill" /></div>
         </el-badge>
         <div class="summary-title">欠费</div>
         <div class="summary-count">{{ outstandingBillCount }}</div>
       </el-card>
       <el-card class="summary-card" shadow="hover" @click="router.push('/owner/work-orders')">
         <el-badge :value="activeWorkOrderCount" :hidden="activeWorkOrderCount === 0" :max="99">
-          <div class="summary-icon">🔧</div>
+          <div class="summary-icon"><AppNavIcon name="wrench" /></div>
         </el-badge>
         <div class="summary-title">进行中报修</div>
         <div class="summary-count">{{ activeWorkOrderCount }}</div>
       </el-card>
       <el-card class="summary-card" shadow="hover" @click="router.push('/owner/conversations')">
         <el-badge :value="unreadMessageCount" :hidden="unreadMessageCount === 0" :max="99">
-          <div class="summary-icon">💬</div>
+          <div class="summary-icon"><AppNavIcon name="chat" /></div>
         </el-badge>
         <div class="summary-title">新消息</div>
         <div class="summary-count">{{ unreadMessageCount }}</div>
@@ -104,17 +105,17 @@ onMounted(loadSummary)
     <!-- 快捷入口 -->
     <div class="status-grid">
       <el-card class="status-card" shadow="hover" @click="router.push('/owner/bills')">
-        <div class="status-icon">💰</div>
+        <div class="status-icon"><AppNavIcon name="bill" /></div>
         <div class="status-title">物业账单</div>
         <div class="status-desc">查看应缴、已缴、未缴金额与账单详情</div>
       </el-card>
       <el-card class="status-card" shadow="hover" @click="router.push('/owner/work-orders')">
-        <div class="status-icon">🔧</div>
+        <div class="status-icon"><AppNavIcon name="wrench" /></div>
         <div class="status-title">报修服务</div>
         <div class="status-desc">提交报修并查看处理进度</div>
       </el-card>
       <el-card class="status-card" shadow="hover" @click="router.push('/owner/conversations')">
-        <div class="status-icon">💬</div>
+        <div class="status-icon"><AppNavIcon name="chat" /></div>
         <div class="status-title">物业服务</div>
         <div class="status-desc">物业咨询与诉求消息，点击进入</div>
       </el-card>
@@ -124,24 +125,37 @@ onMounted(loadSummary)
 
 <style scoped>
 .owner-home {
-  padding: var(--spacing-lg);
+  display: grid;
+  gap: var(--spacing-4);
+  padding: 0;
 }
 
 .owner-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  margin-bottom: var(--spacing-lg);
+  gap: var(--spacing-3);
 }
 
 .owner-title {
   margin: 0;
-  font-size: var(--font-size-xl);
+  color: var(--p018-ink);
+  font-family: var(--p018-font-display);
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.3;
 }
 
 .owner-greeting {
-  margin: var(--spacing-xs) 0 0;
-  color: var(--color-text-secondary);
+  margin: 5px 0 0;
+  color: var(--p018-ink-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.summary-alert {
+  margin-bottom: 0;
 }
 
 .owner-empty {
@@ -151,7 +165,6 @@ onMounted(loadSummary)
 .unit-list {
   display: grid;
   gap: var(--spacing-sm);
-  margin-bottom: var(--spacing-lg);
 }
 
 .unit-name {
@@ -162,57 +175,87 @@ onMounted(loadSummary)
 
 .summary-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: var(--spacing-md);
-  margin-bottom: var(--spacing-lg);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
 }
 
 .summary-card {
   cursor: pointer;
+  padding: 14px 8px;
   text-align: center;
-  padding: var(--spacing-md);
 }
 
 .summary-icon {
-  font-size: 28px;
-  margin-bottom: var(--spacing-xs);
+  display: inline-grid;
+  width: 34px;
+  height: 34px;
+  margin-bottom: 6px;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--p018-brass-soft);
+  color: var(--p018-accent-deep);
+}
+
+.summary-icon :deep(.app-nav-icon) {
+  width: 20px;
+  height: 20px;
 }
 
 .summary-title {
-  font-weight: 600;
-  margin-bottom: var(--spacing-xs);
+  margin-bottom: 2px;
+  color: var(--p018-ink-muted);
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .summary-count {
-  font-size: var(--font-size-lg);
-  color: var(--color-primary);
-  font-weight: 700;
+  color: var(--p018-accent-deep);
+  font-family: var(--p018-font-display);
+  font-size: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
 }
 
 .status-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: var(--spacing-md);
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
 }
 
 .status-card {
   cursor: pointer;
-  text-align: center;
-  padding: var(--spacing-md);
+  padding: 16px;
+  text-align: left;
 }
 
 .status-icon {
-  font-size: 32px;
-  margin-bottom: var(--spacing-sm);
+  display: inline-grid;
+  width: 34px;
+  height: 34px;
+  margin-bottom: 8px;
+  place-items: center;
+  border: 1px solid var(--p018-border);
+  border-radius: 10px;
+  background: var(--p018-paper-sunk);
+  color: var(--p018-ink-soft);
+}
+
+.status-icon :deep(.app-nav-icon) {
+  width: 20px;
+  height: 20px;
 }
 
 .status-title {
+  margin-bottom: 3px;
+  color: var(--p018-ink);
+  font-size: 14px;
   font-weight: 600;
-  margin-bottom: var(--spacing-xs);
 }
 
 .status-desc {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
+  color: var(--p018-ink-muted);
+  font-size: 12px;
+  line-height: 1.55;
 }
 </style>

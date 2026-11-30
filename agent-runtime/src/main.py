@@ -121,6 +121,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             base_url=model_settings.base_url,
             api_key=model_settings.api_key,
             model=model_settings.model,
+            repair_vision_enabled=(
+                os.environ.get("REPAIR_VISION_ENABLED", "").strip().lower() == "true"
+            ),
         )
         model_gateway = legacy_gateway
     staff_gateway: ModelGateway | None = None

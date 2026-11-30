@@ -85,8 +85,8 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(56, result.migrationsExecuted, "全部迁移均执行，含 P018 知识 Wiki 底座、V50 来源回填、V51 策展请求与 V52 缺口闭环关联");
-        assertEquals("52", result.targetSchemaVersion, "包含反馈、摘要来源、调用时间线、loop_roles、Wiki 底座、来源回填、策展请求与缺口闭环关联");
+        assertEquals(58, result.migrationsExecuted, "全部迁移均执行，含 Wiki、维修图片就绪与技能档案");
+        assertEquals("54", result.targetSchemaVersion, "含维修员技能档案");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()
@@ -667,9 +667,12 @@ class MigrationTest {
                     SELECT tenant_id,community_id,actor_id,turn_id,1,'deepseek-flash','staff-query-loop-reason-v2',12,false
                     FROM assistant_finance_chat_turn WHERE conversation_id IS NOT NULL
                     """);
+            var wikiTarget = Flyway.configure().dataSource(url, user, pass).target("52").load();
+            assertEquals(6, wikiTarget.migrate().migrationsExecuted);
+            assertEquals("V52__knowledge_curation_job_gap.sql", wikiTarget.info().current().getScript());
             var finalTarget = Flyway.configure().dataSource(url, user, pass).load();
-            assertEquals(6, finalTarget.migrate().migrationsExecuted);
-            assertEquals("V52__knowledge_curation_job_gap.sql", finalTarget.info().current().getScript());
+            assertEquals(2, finalTarget.migrate().migrationsExecuted);
+            assertEquals("V54__repairer_skill_profile.sql", finalTarget.info().current().getScript());
             try (ResultSet rows = st.executeQuery("""
                     SELECT count(*) FROM assistant_finance_chat_turn
                      WHERE engine='LOOP' AND loop_roles IS DISTINCT FROM ARRAY[loop_role]

@@ -88,7 +88,7 @@ async function logout(): Promise<void> {
   <view class="page-shell">
     <view class="hero-card">
       <text class="eyebrow">P012 · AUTH SPIKE</text>
-      <text class="hero-title">物业 Agent 小程序</text>
+      <text class="hero-title">万象智枢小程序</text>
       <text class="hero-description">先验证 Session + CSRF，再开始迁移业务页面</text>
     </view>
 
@@ -142,14 +142,14 @@ async function logout(): Promise<void> {
   flex-direction: column;
   padding: 44rpx 36rpx;
   border-radius: 32rpx;
-  color: #ffffff;
-  background: linear-gradient(135deg, #2563eb 0%, #0ea5e9 100%);
-  box-shadow: 0 20rpx 48rpx rgba(37, 99, 235, 0.2);
+  color: var(--pa-surface);
+  background: linear-gradient(135deg, var(--pa-text) 0%, var(--pa-brand) 100%);
+  box-shadow: 0 20rpx 48rpx rgba(25, 49, 47, 0.18);
 }
 
 .eyebrow {
   font-size: 22rpx;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 2rpx;
   opacity: 0.78;
 }
@@ -157,7 +157,7 @@ async function logout(): Promise<void> {
 .hero-title {
   margin-top: 16rpx;
   font-size: 44rpx;
-  font-weight: 750;
+  font-weight: 600;
 }
 
 .hero-description {
@@ -174,23 +174,23 @@ async function logout(): Promise<void> {
   margin: 28rpx 0 20rpx;
   padding: 8rpx;
   border-radius: 24rpx;
-  background: #e8eef8;
+  background: var(--pa-surface-soft);
 }
 
 .identity-button {
   min-height: 88rpx;
   margin: 0;
   border-radius: 18rpx;
-  color: #526078;
+  color: var(--pa-text-muted);
   font-size: 28rpx;
   background: transparent;
 }
 
 .identity-button.active {
-  color: #1d4ed8;
-  font-weight: 700;
-  background: #ffffff;
-  box-shadow: 0 8rpx 24rpx rgba(15, 23, 42, 0.08);
+  color: var(--pa-primary);
+  font-weight: 600;
+  background: var(--pa-surface);
+  box-shadow: 0 8rpx 24rpx rgba(27, 42, 43, 0.08);
 }
 
 .form-card,
@@ -198,10 +198,10 @@ async function logout(): Promise<void> {
 .notice-card {
   margin-top: 20rpx;
   padding: 32rpx;
-  border: 1rpx solid #e2e8f0;
+  border: 1rpx solid var(--pa-border);
   border-radius: 28rpx;
-  background: #ffffff;
-  box-shadow: 0 12rpx 32rpx rgba(15, 23, 42, 0.05);
+  background: var(--pa-surface);
+  box-shadow: 0 12rpx 32rpx rgba(27, 42, 43, 0.05);
 }
 
 .section-title,
@@ -209,7 +209,7 @@ async function logout(): Promise<void> {
 .notice-title {
   display: block;
   font-size: 30rpx;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .field {
@@ -220,7 +220,7 @@ async function logout(): Promise<void> {
 .field-label {
   display: block;
   margin-bottom: 12rpx;
-  color: #526078;
+  color: var(--pa-text-muted);
   font-size: 24rpx;
 }
 
@@ -228,9 +228,9 @@ async function logout(): Promise<void> {
   width: 100%;
   height: 92rpx;
   padding: 0 28rpx;
-  border: 1rpx solid #cbd5e1;
+  border: 1rpx solid var(--pa-border-strong);
   border-radius: 20rpx;
-  background: #f8fafc;
+  background: var(--pa-surface-soft);
   font-size: 28rpx;
 }
 
@@ -247,8 +247,8 @@ async function logout(): Promise<void> {
 }
 
 .primary-button {
-  color: #ffffff;
-  background: #2563eb;
+  color: var(--pa-surface);
+  background: var(--pa-primary);
 }
 
 .secondary-actions {
@@ -258,30 +258,30 @@ async function logout(): Promise<void> {
 }
 
 .secondary-button {
-  color: #1d4ed8;
-  background: #eff6ff;
+  color: var(--pa-primary);
+  background: var(--pa-primary-soft);
 }
 
 .secondary-button.danger {
-  color: #b91c1c;
-  background: #fef2f2;
+  color: var(--pa-danger);
+  background: var(--pa-danger-soft);
 }
 
 .result-card.success {
-  border-color: #86efac;
-  background: #f0fdf4;
+  border-color: var(--pa-success);
+  background: var(--pa-success-soft);
 }
 
 .result-card.error {
-  border-color: #fecaca;
-  background: #fef2f2;
+  border-color: var(--pa-danger);
+  background: var(--pa-danger-soft);
 }
 
 .result-text,
 .notice-line {
   display: block;
   margin-top: 12rpx;
-  color: #526078;
+  color: var(--pa-text-muted);
   font-size: 25rpx;
   line-height: 1.6;
 }

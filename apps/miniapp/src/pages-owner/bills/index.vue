@@ -92,16 +92,17 @@ onReachBottom(() => load(false))
 <style scoped>
 .filter-scroll { margin-top: 22rpx; white-space: nowrap; }
 .filter-row { display: inline-flex; gap: 12rpx; padding: 2rpx; }
-.filter-chip { min-height: 64rpx; margin: 0; padding: 0 24rpx; border-radius: 999rpx; color: var(--pa-text-muted); background: #e8eef8; font-size: 24rpx; line-height: 64rpx; }
-.filter-chip.active { color: #fff; background: var(--pa-primary); }
+.filter-chip { min-height: 64rpx; margin: 0; padding: 0 24rpx; border-radius: 999rpx; color: var(--pa-text-muted); background: var(--pa-surface-soft); font-size: 24rpx; line-height: 64rpx; }
+.filter-chip.active { color: var(--pa-surface); background: var(--pa-primary); }
 .bill-list { display: grid; gap: 16rpx; margin-top: 24rpx; }
 .bill-card { display: block; width: 100%; margin: 0; padding: 28rpx; text-align: left; }
 .bill-row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
-.bill-type { font-size: 29rpx; font-weight: 750; }
-.status-badge { padding: 7rpx 14rpx; border-radius: 999rpx; color: var(--pa-primary); background: var(--pa-primary-soft); font-size: 21rpx; }
-.status-badge.confirmed_unpaid,.status-badge.partially_paid { color: var(--pa-warning); background: #fff7ed; }
-.status-badge.paid { color: var(--pa-success); background: #f0fdf4; }
-.unpaid-amount { display: block; margin-top: 22rpx; color: var(--pa-warning); font-size: 42rpx; font-weight: 800; }
+.bill-type { font-size: 29rpx; font-weight: 600; }
+.status-badge { padding: 7rpx 14rpx; border-radius: 999rpx; color: var(--pa-text-muted); background: var(--pa-surface-soft); font-size: 21rpx; font-weight: 500; }
+.status-badge.confirmed_unpaid,.status-badge.partially_paid { color: var(--pa-warning); background: var(--pa-warning-soft); }
+.status-badge.paid { color: var(--pa-success); background: var(--pa-success-soft); }
+.status-badge.cancelled { color: var(--pa-text-muted); background: var(--pa-surface-soft); }
+.unpaid-amount { display: block; margin-top: 22rpx; color: var(--pa-warning); font-size: 42rpx; font-weight: 600; }
 .bill-meta { display: block; margin-top: 10rpx; color: var(--pa-text-muted); font-size: 23rpx; line-height: 1.55; }
 .list-footer { display: block; padding: 20rpx; color: var(--pa-text-muted); font-size: 22rpx; text-align: center; }
 </style>

@@ -78,8 +78,8 @@ onMounted(() => loadUnits().catch(err => ElMessage.error(errorMessage(err, '加�
     <header><h2>账单生成</h2><p>预览不形成正式应收，确认后才生成账单。</p></header>
     <el-card>
       <el-form :inline="true" :disabled="loading || generating">
-        <el-form-item label="费用类型"><el-select v-model="form.feeType"><el-option label="物业费" value="PROPERTY_FEE" /><el-option label="停车费" value="PARKING_FEE" /></el-select></el-form-item>
-        <el-form-item label="房屋范围"><el-select v-model="form.unitIds" multiple collapse-tags collapse-tags-tooltip clearable placeholder="全部房屋"><el-option v-for="unit in units" :key="unit.id" :label="`${unit.buildingName || ''}${unit.buildingName ? ' / ' : ''}${unit.name}`" :value="unit.id" /></el-select></el-form-item>
+        <el-form-item label="费用类型"><el-select v-model="form.feeType" class="generation-select" placeholder="请选择费用类型"><el-option label="物业费" value="PROPERTY_FEE" /><el-option label="停车费" value="PARKING_FEE" /></el-select></el-form-item>
+        <el-form-item label="房屋范围"><el-select v-model="form.unitIds" class="generation-select is-wide" multiple collapse-tags collapse-tags-tooltip clearable placeholder="全部房屋"><el-option v-for="unit in units" :key="unit.id" :label="`${unit.buildingName || ''}${unit.buildingName ? ' / ' : ''}${unit.name}`" :value="unit.id" /></el-select></el-form-item>
         <el-form-item label="开始日期"><el-date-picker v-model="form.periodStart" value-format="YYYY-MM-DD" /></el-form-item><el-form-item label="结束日期"><el-date-picker v-model="form.periodEnd" value-format="YYYY-MM-DD" /></el-form-item>
         <el-form-item><el-button type="primary" :loading="loading" :disabled="loading || generating" @click="createPreview">生成预览</el-button></el-form-item>
       </el-form>
@@ -99,4 +99,33 @@ header p { margin: var(--spacing-2) 0 0; color: var(--color-text-secondary); }
 .summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--spacing-2); }
 .summary :deep(.el-card__body) { display: flex; justify-content: space-between; align-items: center; }
 .summary b { color: var(--color-text-primary); font-size: var(--font-size-h2); line-height: var(--line-height-h2); }
+
+.generation-select {
+  width: 190px;
+  min-width: 190px;
+}
+
+.generation-select.is-wide {
+  width: 260px;
+  min-width: 260px;
+}
+
+@media (max-width: 767px) {
+  .generation-page :deep(.el-form--inline .el-form-item) {
+    display: flex;
+    width: 100%;
+    margin-right: 0;
+  }
+
+  .generation-page :deep(.el-form--inline .el-form-item__content) {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .generation-select,
+  .generation-select.is-wide {
+    width: 100%;
+    min-width: 0;
+  }
+}
 </style>

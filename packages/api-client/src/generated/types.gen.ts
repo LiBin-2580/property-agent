@@ -2396,6 +2396,14 @@ export type OwnerWorkOrderCreateRequest = {
     category?: string;
     description: string;
     contactPhone: string;
+    /**
+     * 业主将继续上传本次报修图片
+     */
+    attachmentsPending?: boolean;
+};
+
+export type OwnerWorkOrderAttachmentsCompleteRequest = {
+    attachmentIds: Array<string>;
 };
 
 export type OwnerWorkOrderResponse = {
@@ -3878,6 +3886,15 @@ export type AgentCollectionHandoffRequest = {
     messageId: string;
 };
 
+export type RepairSkill = 'PLUMBING' | 'ELECTRICAL' | 'APPLIANCE' | 'DECORATION' | 'LOCK_HARDWARE' | 'PUBLIC_FACILITY' | 'GENERAL';
+
+export type RepairerSkillProfile = {
+    primarySkill: RepairSkill;
+    secondarySkills: Array<RepairSkill>;
+    onDuty: boolean;
+    maxActiveOrders: number;
+};
+
 export type WorkOrderContextResponse = {
     workOrder: {
         id: string;
@@ -3895,11 +3912,17 @@ export type WorkOrderContextResponse = {
         version: string;
     };
     /**
-     * 有效维修人员候选（ACTIVE + ROLE-004）
+     * 同小区有技能档案、在岗且尚有容量的 ACTIVE ROLE-004 候选
      */
     validCandidates: Array<{
         id: string;
-        name: string;
+        primarySkill: RepairSkill;
+        secondarySkills: Array<RepairSkill>;
+        activeOrders: number;
+    }>;
+    repairImages?: Array<{
+        mediaType: 'image/jpeg';
+        base64Data: string;
     }>;
     /**
      * 历史拒单人员 ID 列表
@@ -7012,6 +7035,64 @@ export type UpdateInternalAccountResponses = {
 };
 
 export type UpdateInternalAccountResponse = UpdateInternalAccountResponses[keyof UpdateInternalAccountResponses];
+
+export type GetRepairerSkillProfileData = {
+    body?: never;
+    path: {
+        accountId: string;
+    };
+    query?: never;
+    url: '/admin/accounts/{accountId}/repair-skill-profile';
+};
+
+export type GetRepairerSkillProfileErrors = {
+    /**
+     * 账号或技能档案不可见
+     */
+    404: ProblemDetails;
+};
+
+export type GetRepairerSkillProfileError = GetRepairerSkillProfileErrors[keyof GetRepairerSkillProfileErrors];
+
+export type GetRepairerSkillProfileResponses = {
+    /**
+     * 当前维修技能档案
+     */
+    200: RepairerSkillProfile;
+};
+
+export type GetRepairerSkillProfileResponse = GetRepairerSkillProfileResponses[keyof GetRepairerSkillProfileResponses];
+
+export type ReplaceRepairerSkillProfileData = {
+    body: RepairerSkillProfile;
+    path: {
+        accountId: string;
+    };
+    query?: never;
+    url: '/admin/accounts/{accountId}/repair-skill-profile';
+};
+
+export type ReplaceRepairerSkillProfileErrors = {
+    /**
+     * 账号不可见或不是有效维修人员
+     */
+    404: ProblemDetails;
+    /**
+     * 技能档案不合法
+     */
+    422: ProblemDetails;
+};
+
+export type ReplaceRepairerSkillProfileError = ReplaceRepairerSkillProfileErrors[keyof ReplaceRepairerSkillProfileErrors];
+
+export type ReplaceRepairerSkillProfileResponses = {
+    /**
+     * 保存后的维修技能档案
+     */
+    200: RepairerSkillProfile;
+};
+
+export type ReplaceRepairerSkillProfileResponse = ReplaceRepairerSkillProfileResponses[keyof ReplaceRepairerSkillProfileResponses];
 
 export type ResetInternalPasswordData = {
     body: ResetPasswordRequest;
@@ -11122,6 +11203,37 @@ export type UploadOwnerWorkOrderAttachmentsResponses = {
 
 export type UploadOwnerWorkOrderAttachmentsResponse = UploadOwnerWorkOrderAttachmentsResponses[keyof UploadOwnerWorkOrderAttachmentsResponses];
 
+export type CompleteOwnerWorkOrderAttachmentsData = {
+    body: OwnerWorkOrderAttachmentsCompleteRequest;
+    path: {
+        workOrderId: string;
+    };
+    query?: never;
+    url: '/owner/work-orders/{workOrderId}/attachments/complete';
+};
+
+export type CompleteOwnerWorkOrderAttachmentsErrors = {
+    /**
+     * 附件列表不合法
+     */
+    400: ProblemDetails;
+    /**
+     * 工单或附件不可见
+     */
+    404: ProblemDetails;
+};
+
+export type CompleteOwnerWorkOrderAttachmentsError = CompleteOwnerWorkOrderAttachmentsErrors[keyof CompleteOwnerWorkOrderAttachmentsErrors];
+
+export type CompleteOwnerWorkOrderAttachmentsResponses = {
+    /**
+     * 附件阶段已结束
+     */
+    204: void;
+};
+
+export type CompleteOwnerWorkOrderAttachmentsResponse = CompleteOwnerWorkOrderAttachmentsResponses[keyof CompleteOwnerWorkOrderAttachmentsResponses];
+
 export type ListChargeStandardsData = {
     body?: never;
     path?: never;
@@ -14482,6 +14594,10 @@ export type AgentReplyMessageResponse = AgentReplyMessageResponses[keyof AgentRe
 export type AgentQueryWorkOrderContextData = {
     body: {
         workOrderId: string;
+        /**
+         * 仅在部署授权与源工单绑定时返回图像
+         */
+        includeRepairImages?: boolean;
     };
     headers: {
         /**

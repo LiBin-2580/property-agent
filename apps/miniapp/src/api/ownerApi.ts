@@ -5,6 +5,7 @@ import type {
   OwnerBillPage,
   OwnerCancelRequest,
   OwnerFeedbackRequest,
+  OwnerWorkOrderAttachmentsCompleteRequest,
   OwnerWorkOrderCreateRequest,
   OwnerWorkOrderDetailResponse,
   OwnerWorkOrderPage,
@@ -12,8 +13,8 @@ import type {
   WorkOrderStatus,
 } from '@property-agent/api-client'
 
-import { API_BASE_URL, httpClient, sessionCookieJar } from './authApi'
-import { MiniappHttpError } from './httpClient'
+import { httpClient } from './authApi'
+import { uploadWorkOrderImages } from './workOrderUpload'
 
 function pageQuery(offset: number, limit: number, status?: string): string {
   const values = [`offset=${offset}`, `limit=${limit}`]
@@ -76,42 +77,19 @@ export function submitOwnerWorkOrderFeedback(
   })
 }
 
-export async function uploadOwnerWorkOrderImages(
+export function completeOwnerWorkOrderAttachments(
+  workOrderId: string,
+  body: OwnerWorkOrderAttachmentsCompleteRequest,
+): Promise<void> {
+  return httpClient.request(`${resource('/owner/work-orders', workOrderId)}/attachments/complete`, {
+    method: 'POST',
+    body,
+  })
+}
+
+export function uploadOwnerWorkOrderImages(
   workOrderId: string,
   filePaths: readonly string[],
 ): Promise<FileReference[]> {
-  const uploaded: FileReference[] = []
-  const cookie = sessionCookieJar.cookieHeader()
-  const xsrf = sessionCookieJar.xsrfToken()
-
-  for (const filePath of filePaths) {
-    const files = await new Promise<FileReference[]>((resolve, reject) => {
-      uni.uploadFile({
-        url: `${API_BASE_URL}${resource('/owner/work-orders', workOrderId)}/attachments`,
-        filePath,
-        name: 'files',
-        header: {
-          ...(cookie ? { Cookie: cookie } : {}),
-          ...(xsrf ? { 'X-XSRF-TOKEN': xsrf } : {}),
-        },
-        success: (response) => {
-          let data: unknown
-          try {
-            data = response.data ? JSON.parse(response.data) : []
-          } catch {
-            reject(new Error('附件上传响应无法解析'))
-            return
-          }
-          if (response.statusCode < 200 || response.statusCode >= 300) {
-            reject(new MiniappHttpError(response.statusCode, data))
-            return
-          }
-          resolve(Array.isArray(data) ? data as FileReference[] : [])
-        },
-        fail: (error) => reject(new Error(error.errMsg || '附件上传失败')),
-      })
-    })
-    uploaded.push(...files)
-  }
-  return uploaded
+  return uploadWorkOrderImages(resource('/owner/work-orders', workOrderId), filePaths)
 }

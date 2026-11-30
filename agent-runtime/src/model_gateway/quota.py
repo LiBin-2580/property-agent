@@ -51,6 +51,10 @@ class QuotaEnforcingGateway:
         self._tracker = tracker
 
     @property
+    def repair_vision_enabled(self) -> bool:
+        return getattr(self._inner, "repair_vision_enabled", False) is True
+
+    @property
     def tracker(self) -> RunQuotaTracker:
         return self._tracker
 

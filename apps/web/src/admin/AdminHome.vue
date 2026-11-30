@@ -2,9 +2,10 @@
 /**
  * PAGE-HOME-001：管理端首页（AI 运营驾驶舱）。
  *
- * 按原型「核心指标 → 业务动态 → 待我审批」组织；
- * 不再使用入口宫格（Design System §6.1）。全部数字来自
- * getDashboardSummary 真实字段，缺失显式用 '-' 或空态。
+ * P018 预览：把“我的待办”作为当前工作的主航道，紧急工单占一个完整的
+ * 记录镜头；其余指标、审批、暂停与业务动态退到右侧账页。
+ * 所有数字仍来自 getDashboardSummary / listMyWorkItems 的真实字段，
+ * 不改接口、权限、筛选或分页语义。
  */
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
@@ -13,8 +14,9 @@ import { exportDashboardBriefing, getDashboardSummary, internalMe, listMyWorkIte
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage, hasProblemCode, problemStatus, requireApiData } from '@/shared/api/errors'
 import { staffSessionScope } from '@/shared/api/sessionScope'
-import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 import DashboardOperationsPanel from './DashboardOperationsPanel.vue'
+import PropertyMark from '@/shared/brand/PropertyMark.vue'
+import WorkOrderMark from '@/shared/brand/WorkOrderMark.vue'
 import { triggerCsvDownload } from './collection/collectionExport'
 
 const auth = useAuthStore()
@@ -30,21 +32,31 @@ const dashboardError = ref('')
 const dashboard = ref<DashboardSummary | null>(null)
 
 const displayName = computed(() => auth.user?.displayName || auth.user?.username || '物业人员')
-const roles = computed(() => (auth.user?.roles ?? []).join(' / '))
+const communityName = computed(() => auth.user?.communityName || '当前小区')
+const roleText = computed(() => {
+  const labels: Record<string, string> = { 'ROLE-001': '经理', 'ROLE-002': '客服', 'ROLE-003': '计费', 'ROLE-004': '维修' }
+  return (auth.user?.roles ?? []).map((role) => labels[role] || role).join(' · ') || '物业人员'
+})
+const todayLabel = computed(() => {
+  const now = new Date()
+  const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+  return `${now.getMonth() + 1} 月 ${now.getDate()} 日 · ${weekdays[now.getDay()]}`
+})
 const canReadApprovals = computed(() => auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003']))
 const canExportBriefing = computed(() => auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003', 'ROLE-004']))
+const canOpenWorkOrders = computed(() => auth.hasAnyRole(['ROLE-001', 'ROLE-002']))
 
 const summaryStats = computed(() => [
-  { label: '我的待办', value: dashboard.value?.pendingWorkItems ?? '-', note: '需要跟进的工作项', tone: 'brand' as const, icon: 'document' as const },
-  { label: '超时工单', value: dashboard.value?.overdueWorkOrders ?? '-', note: '需要关注的服务请求', tone: 'warning' as const, icon: 'clock' as const },
-  { label: '当前账号待审批', value: dashboard.value?.pendingApprovals ?? '-', note: '人工确认队列', tone: 'danger' as const, icon: 'alert' as const },
-  { label: '服务争议', value: dashboard.value?.activeDisputes ?? '-', note: '需要协调的事项', tone: 'success' as const, icon: 'chart' as const },
+  { label: '我的待办', value: dashboard.value?.pendingWorkItems ?? '-', note: '当前账号可见', tone: 'brand', key: 'work' },
+  { label: '超时工单', value: dashboard.value?.overdueWorkOrders ?? '-', note: '需要人到场', tone: 'warning', key: 'overdue' },
+  { label: '当前账号待审批', value: dashboard.value?.pendingApprovals ?? '-', note: 'L2 人工确认', tone: 'danger', key: 'approval' },
+  { label: '服务争议', value: dashboard.value?.activeDisputes ?? '-', note: '等待协调', tone: 'success', key: 'dispute' },
 ])
 
+const shiftFacts = computed(() => summaryStats.value.filter((stat) => stat.key !== 'overdue'))
 const pausedAgents = computed(() => dashboard.value?.pausedAgents ?? null)
 
 const unavailableCount = computed(() => {
-  // Count null metrics as unavailable
   if (!dashboard.value) return 0
   let count = 0
   if (dashboard.value.pendingWorkItems == null) count++
@@ -54,6 +66,18 @@ const unavailableCount = computed(() => {
   if (dashboard.value.pausedAgents == null) count++
   if (dashboard.value.arrearsSummary == null) count++
   return count
+})
+
+const leadWorkItem = computed(() => workItems.value.find((item) => item.type === 'WORK_ORDER_TIMEOUT')
+  ?? workItems.value.find((item) => item.status === 'PENDING')
+  ?? workItems.value[0]
+  ?? null)
+const queueItems = computed(() => workItems.value.filter((item) => item.id !== leadWorkItem.value?.id))
+const leadContext = computed(() => {
+  const item = leadWorkItem.value
+  if (!item) return ''
+  const owner = item.assignedToName ? `当前负责人：${item.assignedToName}。` : '当前还没有负责人。'
+  return `${owner}本项来自${workItemTypeText(item.type)}，到期时间与状态取自服务端记录。`
 })
 
 async function loadDashboard() {
@@ -195,6 +219,11 @@ const workItemsLoading = ref(false)
 const workItemsError = ref('')
 const workItemPageSize = 20
 const workItemsHasMore = computed(() => workItems.value.length < workItemTotal.value)
+const statusFilters: Array<{ label: string; value: WorkItemStatus | '' }> = [
+  { label: '待处理', value: 'PENDING' },
+  { label: '进行中', value: 'IN_PROGRESS' },
+  { label: '全部', value: '' },
+]
 
 async function loadWorkItems(reset = true) {
   if (reset) {
@@ -230,15 +259,14 @@ function loadMoreWorkItems() {
   void loadWorkItems(false)
 }
 
-function workItemStatusText(status: string): string {
-  return ({ PENDING: '待处理', IN_PROGRESS: '进行中', DONE: '已完成', CANCELLED: '已取消' } as Record<string, string>)[status] || status
+function chooseStatus(value: WorkItemStatus | '') {
+  if (workItemStatus.value === value) return
+  workItemStatus.value = value
+  reloadWorkItems()
 }
 
-function workItemTagType(status: string): 'danger' | 'warning' | 'success' | 'info' {
-  if (status === 'DONE') return 'success'
-  if (status === 'IN_PROGRESS') return 'warning'
-  if (status === 'CANCELLED') return 'info'
-  return 'danger'
+function workItemStatusText(status: string): string {
+  return ({ PENDING: '待处理', IN_PROGRESS: '进行中', DONE: '已完成', CANCELLED: '已取消' } as Record<string, string>)[status] || status
 }
 
 function workItemTypeText(type: string): string {
@@ -254,7 +282,36 @@ function workItemTypeText(type: string): string {
 function formatWorkItemTime(value?: string | null): string {
   if (!value) return ''
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('zh-CN', { hour12: false })
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('zh-CN', { hour12: false, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
+function workItemDue(value?: string | null): string {
+  if (!value) return '无时限'
+  const due = Date.parse(value)
+  if (!Number.isFinite(due)) return '时限未读取'
+  const diff = due - Date.now()
+  if (diff <= 0) return '已超时'
+  const minutes = Math.max(1, Math.round(diff / 60_000))
+  if (minutes < 60) return `${minutes} 分钟后`
+  const hours = Math.floor(minutes / 60)
+  return `${hours} 小时 ${minutes % 60} 分后`
+}
+
+function workItemTone(item: WorkItemResponse): 'urgent' | 'progress' | 'done' | 'waiting' | 'neutral' {
+  if (item.type === 'WORK_ORDER_TIMEOUT' || item.status === 'PENDING') return 'urgent'
+  if (item.status === 'IN_PROGRESS') return 'progress'
+  if (item.status === 'DONE') return 'done'
+  if (item.status === 'CANCELLED') return 'neutral'
+  return 'waiting'
+}
+
+function canOpenWorkOrder(item: WorkItemResponse): boolean {
+  return canOpenWorkOrders.value && item.type.startsWith('WORK_ORDER')
+}
+
+function openWorkItem(item: WorkItemResponse | null) {
+  if (!item || !canOpenWorkOrder(item)) return
+  void router.push({ name: 'admin-workorder-detail', params: { workOrderId: item.objectId } })
 }
 
 onMounted(() => {
@@ -274,22 +331,29 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div v-loading="loading" class="admin-home">
-    <header class="page-heading">
-      <div>
-        <p class="page-path">首页 / 工作台</p>
+  <div v-loading="loading" class="admin-home p018-admin-home">
+    <header class="shift-head">
+      <div class="shift-title">
+        <p class="p018-eyebrow">{{ communityName }} · {{ todayLabel }}</p>
         <h1>工作台</h1>
-        <p>欢迎回来，{{ displayName }}<span v-if="roles">（{{ roles }}）</span>。以下为核心运营指标与需要您处理的事项。</p>
+        <p class="shift-sub">
+          {{ displayName }}，{{ roleText }}。当前有 {{ dashboard?.pendingWorkItems ?? '-' }} 项可见待办，
+          其中 {{ dashboard?.overdueWorkOrders ?? '-' }} 件超时。
+        </p>
       </div>
-      <div class="dashboard-actions">
-        <span class="ai-status">
-          <span class="ai-orb" aria-hidden="true" />
-          AI 服务已接入
+      <div class="head-tools p018-glass">
+        <span class="model-chip">
+          <span class="model-mark" aria-hidden="true"><PropertyMark /></span>
+          <span class="model-copy">
+            <strong>AI 服务已接入</strong>
+            <small>建议与执行状态分开显示</small>
+          </span>
         </span>
         <el-button
           v-if="canExportBriefing"
           type="primary"
           plain
+          class="export-briefing"
           :loading="exportingBriefing"
           :disabled="checkingBriefingSession"
           @click="downloadBriefing"
@@ -299,7 +363,23 @@ onUnmounted(() => {
       </div>
     </header>
 
-    <PrototypeStatGrid :items="summaryStats" />
+    <section class="shift-strip" aria-label="当前工作摘要">
+      <div class="shift-lead">
+        <div class="shift-lead-copy">
+          <span class="shift-label">超时工单</span>
+          <strong>{{ dashboard?.overdueWorkOrders ?? '—' }}</strong>
+          <span class="shift-note">件需要人到场</span>
+        </div>
+        <span class="shift-pulse" aria-hidden="true" />
+      </div>
+      <dl class="shift-facts">
+        <div v-for="stat in shiftFacts" :key="stat.key" class="shift-fact">
+          <dt>{{ stat.label }}</dt>
+          <dd>{{ stat.value }}</dd>
+          <span>{{ stat.note }}</span>
+        </div>
+      </dl>
+    </section>
 
     <el-alert
       v-if="dashboardError"
@@ -322,23 +402,117 @@ onUnmounted(() => {
       class="unavailable-alert"
     />
 
-    <DashboardOperationsPanel />
+    <div class="home-grid">
+      <section class="queue-board" aria-label="我的待办列表">
+        <header class="queue-head">
+          <div>
+            <p class="p018-eyebrow">待办队列</p>
+            <h2>我的待办</h2>
+            <p>按到期时间排列，先处理需要人到场的那一件。</p>
+          </div>
+          <div class="p018-segment" role="group" aria-label="筛选我的待办">
+            <button
+              v-for="filter in statusFilters"
+              :key="filter.label"
+              type="button"
+              :aria-pressed="workItemStatus === filter.value"
+              @click="chooseStatus(filter.value)"
+            >
+              {{ filter.label }}
+            </button>
+          </div>
+        </header>
 
-    <section class="dashboard-grid">
-      <article class="dashboard-panel">
-        <div class="panel-heading">
-          <h2>Agent 暂停与欠费</h2>
+        <article v-if="leadWorkItem" class="lead-ticket">
+          <div class="lead-copy">
+            <div class="lead-topline">
+              <span class="lead-pill p018-pill p018-pill-accent">
+                <WorkOrderMark tone="urgent" size="sm" />
+                紧急优先
+              </span>
+              <span class="lead-due">{{ workItemDue(leadWorkItem.dueAt) }}</span>
+            </div>
+            <p class="lead-type">{{ workItemTypeText(leadWorkItem.type) }} · <span class="p018-mono">{{ leadWorkItem.objectId }}</span></p>
+            <h3>{{ leadWorkItem.summary }}</h3>
+            <p class="lead-context">{{ leadContext }}</p>
+            <dl class="lead-meta">
+              <div><dt>进入队列</dt><dd>{{ formatWorkItemTime(leadWorkItem.createdAt) }}</dd></div>
+              <div><dt>当前状态</dt><dd>{{ workItemStatusText(leadWorkItem.status) }}</dd></div>
+              <div><dt>负责人</dt><dd>{{ leadWorkItem.assignedToName || '待接手' }}</dd></div>
+            </dl>
+            <div class="lead-actions">
+              <button class="p018-btn p018-btn-primary" type="button" @click="openWorkItem(leadWorkItem)">
+                进入工单
+                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 10h11M11 5l5 5-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+              </button>
+              <button class="p018-btn p018-btn-quiet" type="button" @click="reloadWorkItems">刷新队列</button>
+            </div>
+          </div>
+        </article>
+
+        <div v-if="workItemsLoading && !workItems.length" class="queue-loading" aria-busy="true">
+          <p class="queue-state">正在加载待办…</p>
+          <div v-for="index in 3" :key="index" class="queue-skeleton-row">
+            <span class="p018-skeleton skeleton-mark" />
+            <span class="p018-skeleton skeleton-copy" />
+            <span class="p018-skeleton skeleton-due" />
+          </div>
         </div>
-        <div class="dynamic-row">
-          <div class="dynamic-block">
+        <div v-else-if="workItemsError" class="queue-state queue-error" role="alert">
+          <strong>队列暂时没接上</strong>
+          <span>{{ workItemsError }}</span>
+          <button class="p018-btn p018-btn-quiet" type="button" @click="reloadWorkItems">重试</button>
+        </div>
+        <div v-else-if="!workItems.length" class="queue-state queue-empty">
+          <span class="empty-ring" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="m6 12 4 4 8-9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></span>
+          <strong>当前没有需要处理的待办</strong>
+        </div>
+        <ol v-else class="queue-list">
+          <li v-for="item in queueItems" :key="item.id">
+            <button class="queue-row" type="button" :disabled="!canOpenWorkOrder(item)" @click="openWorkItem(item)">
+              <WorkOrderMark :tone="workItemTone(item)" size="sm" />
+              <span class="queue-copy">
+                <strong>{{ item.summary }}</strong>
+                <span>{{ workItemTypeText(item.type) }} · {{ item.objectId }} · {{ workItemStatusText(item.status) }}</span>
+              </span>
+              <span class="queue-due" :class="{ 'is-late': workItemDue(item.dueAt) === '已超时' }">{{ workItemDue(item.dueAt) }}</span>
+              <span class="queue-arrow" aria-hidden="true">↗</span>
+            </button>
+          </li>
+        </ol>
+        <button v-if="workItemsHasMore" class="load-more" type="button" :disabled="workItemsLoading" @click="loadMoreWorkItems">
+          <span>{{ workItemsLoading ? '加载中…' : '加载更多' }}</span>
+          <span aria-hidden="true">+</span>
+        </button>
+      </section>
+
+      <aside class="home-rail" aria-label="值班账页">
+        <DashboardOperationsPanel activity-only />
+
+        <article v-if="canReadApprovals" class="rail-card approval-card">
+          <div class="rail-head">
+            <div>
+              <p class="p018-eyebrow">L2 / Approval</p>
+              <h2>待我审批</h2>
+            </div>
+            <span class="rail-count">{{ dashboard?.pendingApprovals ?? '-' }}</span>
+          </div>
+          <p>人工确认对象快照、风险等级与执行影响后再批准、退回或拒绝。</p>
+          <button class="rail-link" type="button" @click="goApprovals">前往审批队列 <span aria-hidden="true">→</span></button>
+        </article>
+
+        <article class="rail-card pause-card">
+          <div class="rail-head">
+            <div>
+              <p class="p018-eyebrow">Quiet / Ledger</p>
+              <h2>Agent 暂停与欠费</h2>
+            </div>
+            <span class="rail-seal" aria-hidden="true"><PropertyMark /></span>
+          </div>
+          <div class="rail-block">
             <h3>暂停 Agent</h3>
-            <div v-if="pausedAgents === null" class="compact-empty">
-              <span>{{ loading ? '正在加载暂停信息…' : '暂停信息暂不可用' }}</span>
-            </div>
-            <div v-else-if="!pausedAgents.length" class="compact-empty">
-              <span class="empty-mark" aria-hidden="true">✓</span>
-              <span>当前可见范围暂无暂停记录</span>
-            </div>
+            <div v-if="pausedAgents === null" class="rail-empty">暂停信息暂不可用</div>
+            <div v-else-if="!pausedAgents.length" class="rail-empty">当前可见范围暂无暂停记录</div>
             <ul v-else class="pause-list">
               <li v-for="(item, index) in pausedAgents" :key="index">
                 <strong>{{ item.scopeName || '未命名范围' }}</strong>
@@ -346,71 +520,17 @@ onUnmounted(() => {
               </li>
             </ul>
           </div>
-          <div class="dynamic-block">
+          <div class="rail-block rail-arrears">
             <h3>欠费摘要</h3>
             <template v-if="dashboard?.arrearsSummary">
-              <div class="arrears-total">
-                <strong>{{ dashboard.arrearsSummary.count }} 笔</strong>
-                <span>{{ dashboard.arrearsSummary.amount }}</span>
-              </div>
-              <p class="dynamic-note">当前小区欠费账单数量与合计金额</p>
+              <strong>{{ dashboard.arrearsSummary.count }} 笔</strong>
+              <span>{{ dashboard.arrearsSummary.amount }}</span>
             </template>
-            <div v-else class="compact-empty">
-              <span class="empty-mark empty-mark-muted" aria-hidden="true">—</span>
-              <span>欠费摘要暂不可用</span>
-            </div>
+            <div v-else class="rail-empty">欠费摘要暂不可用</div>
           </div>
-        </div>
-      </article>
-
-      <article v-if="canReadApprovals" class="dashboard-panel">
-        <div class="panel-heading">
-          <h2>待我审批</h2>
-          <span class="panel-caption">L2 人工审批队列</span>
-        </div>
-        <div class="approval-total">
-          <strong>{{ dashboard?.pendingApprovals ?? '-' }}</strong>
-          <span>项等待审批</span>
-        </div>
-        <p class="dynamic-note">人工确认对象快照、风险等级与执行影响后再批准、退回或拒绝。</p>
-        <el-button type="primary" @click="goApprovals">前往审批队列</el-button>
-      </article>
-
-      <article class="dashboard-panel work-item-panel">
-        <div class="panel-heading">
-          <h2>我的待办</h2>
-          <span class="panel-caption">{{ workItemTotal > 0 ? `共 ${workItemTotal} 项` : '按当前角色可见范围' }}</span>
-        </div>
-        <div class="work-item-toolbar">
-          <el-select v-model="workItemStatus" class="short-filter" clearable placeholder="全部状态" @change="reloadWorkItems">
-            <el-option label="待处理" value="PENDING" />
-            <el-option label="进行中" value="IN_PROGRESS" />
-            <el-option label="已完成" value="DONE" />
-            <el-option label="已取消" value="CANCELLED" />
-          </el-select>
-          <el-button :loading="workItemsLoading" @click="reloadWorkItems">刷新</el-button>
-        </div>
-        <p v-if="workItemsLoading && !workItems.length" class="panel-empty">正在加载待办…</p>
-        <p v-else-if="workItemsError" class="panel-empty">
-          {{ workItemsError }}
-          <el-button link type="primary" @click="reloadWorkItems">重试</el-button>
-        </p>
-        <div v-else-if="!workItems.length" class="compact-empty">
-          <span class="empty-mark" aria-hidden="true">✓</span>
-          <span>当前没有需要处理的待办</span>
-        </div>
-        <ul v-else class="work-item-list">
-          <li v-for="item in workItems" :key="item.id">
-            <div class="work-item-main">
-              <strong>{{ item.summary || item.type }}</strong>
-              <span class="work-item-meta">{{ workItemTypeText(item.type) }} · {{ workItemStatusText(item.status) }} · {{ formatWorkItemTime(item.createdAt) }}</span>
-            </div>
-            <el-tag :type="workItemTagType(item.status)" size="small">{{ workItemStatusText(item.status) }}</el-tag>
-          </li>
-        </ul>
-        <el-button v-if="workItemsHasMore" :loading="workItemsLoading" @click="loadMoreWorkItems">加载更多</el-button>
-      </article>
-    </section>
+        </article>
+      </aside>
+    </div>
   </div>
 </template>
 
@@ -418,143 +538,689 @@ onUnmounted(() => {
 .admin-home {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-6);
-}
-
-.page-heading,
-.panel-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
   gap: var(--spacing-4);
+  min-width: 0;
+  animation: p018-reveal 420ms var(--p018-ease-out) both;
 }
 
-.page-heading h1 {
-  margin: var(--spacing-1) 0;
-  color: var(--color-text-primary);
-  font-size: var(--font-size-h1);
-  line-height: var(--line-height-h1);
-}
-
-.page-heading p {
-  margin: var(--spacing-1) 0 0;
-  color: var(--color-text-secondary);
-}
-
-.page-path {
-  font-size: var(--font-size-secondary);
-}
-
-.dashboard-actions {
+.shift-head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--spacing-2);
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--spacing-6);
+  padding: var(--spacing-2) 0 var(--spacing-1);
 }
 
-.ai-status {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-2);
+.shift-title {
+  min-width: 0;
+}
+
+.shift-title h1 {
+  margin: 6px 0 0;
+  color: var(--p018-ink);
+  font-size: 27px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.3;
+}
+
+.shift-sub {
+  max-width: 620px;
+  margin: 10px 0 0;
+  color: var(--p018-ink-muted);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.head-tools {
+  display: flex;
   flex: 0 0 auto;
-  padding: var(--spacing-2) var(--spacing-4);
-  border: 1px solid var(--color-ai-100);
-  border-radius: var(--radius-pill);
-  background: var(--color-ai-50);
-  color: var(--color-ai-600);
-  font-size: var(--font-size-secondary);
+  align-items: center;
+  gap: var(--spacing-3);
+  padding: 6px 6px 6px 10px;
+  border-radius: 999px;
+}
+
+.model-chip,
+.model-copy {
+  display: flex;
+  align-items: center;
+}
+
+.model-chip {
+  gap: var(--spacing-2);
+  min-height: 38px;
+}
+
+.model-mark {
+  width: 24px;
+  height: 24px;
+  color: var(--p018-accent-deep);
+}
+
+.model-copy {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding-right: var(--spacing-2);
+}
+
+.model-copy strong {
+  color: var(--p018-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.model-copy small {
+  color: var(--p018-success);
+  font-size: 12px;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.export-briefing {
+  min-height: 38px;
+  border-radius: 999px;
+}
+
+.shift-strip {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.7fr) minmax(0, 2fr);
+  overflow: hidden;
+  border: 1px solid var(--p018-border);
+  border-radius: var(--p018-radius-md);
+  background: var(--p018-paper-raised);
+  box-shadow: var(--p018-shadow-soft);
+}
+
+.shift-lead {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3);
+  padding: 18px 20px;
+  border-right: 1px solid var(--p018-border);
+  background: linear-gradient(135deg, var(--p018-accent-soft), var(--p018-paper-raised));
+}
+
+.shift-lead-copy {
+  display: grid;
+  gap: 2px;
+}
+
+.shift-label {
+  color: var(--p018-accent-deep);
+  font-size: 12px;
   font-weight: 600;
 }
 
-.ai-orb {
-  width: 10px;
-  height: 10px;
+.shift-lead-copy strong {
+  color: var(--p018-accent-deep);
+  font-family: var(--p018-font-display);
+  font-size: 42px;
+  font-weight: 600;
+  line-height: 1.05;
+}
+
+.shift-note {
+  color: var(--p018-ink-muted);
+  font-size: 12px;
+}
+
+.shift-pulse {
+  position: absolute;
+  top: 20px;
+  right: 18px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--color-brand-500), var(--color-ai-500));
+  background: var(--p018-accent);
+  box-shadow: 0 0 0 5px var(--p018-accent-soft);
+}
+
+.shift-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+}
+
+.shift-fact {
+  display: grid;
+  align-content: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 14px 18px;
+  border-right: 1px solid var(--p018-border);
+}
+
+.shift-fact:last-child {
+  border-right: 0;
+}
+
+.shift-fact dt {
+  overflow: hidden;
+  color: var(--p018-ink-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shift-fact dd {
+  margin: 0;
+  color: var(--p018-ink);
+  font-family: var(--p018-font-display);
+  font-size: 29px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.shift-fact span {
+  color: var(--p018-ink-muted);
+  font-size: 12px;
 }
 
 .unavailable-alert {
-  margin-bottom: var(--spacing-2);
+  border-radius: var(--p018-radius-sm);
 }
 
-.dashboard-grid {
+.home-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.65fr);
+  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.78fr);
   gap: var(--spacing-4);
-  align-items: stretch;
+  align-items: start;
 }
 
-.dashboard-panel {
+.queue-board,
+.rail-card {
   min-width: 0;
-  padding: var(--spacing-5);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
+  border: 1px solid var(--p018-border);
+  border-radius: var(--p018-radius-md);
+  background: var(--p018-paper-raised);
+  box-shadow: var(--p018-shadow-soft);
 }
 
-.panel-heading {
-  align-items: center;
-  margin-bottom: var(--spacing-4);
-  border-bottom: 1px solid var(--color-border);
-  padding-bottom: var(--spacing-3);
+.queue-board {
+  overflow: hidden;
 }
 
-.panel-heading h2 {
-  margin: 0;
-  color: var(--color-text-primary);
-  font-size: var(--font-size-h2);
-  line-height: var(--line-height-h2);
-}
-
-.panel-caption {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-secondary);
-}
-
-.dynamic-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+.queue-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
   gap: var(--spacing-4);
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid var(--p018-border);
 }
 
-.dynamic-block h3 {
-  margin: 0 0 var(--spacing-3);
-  color: var(--color-text-primary);
-  font-size: var(--font-size-h3);
-  line-height: var(--line-height-h3);
+.queue-head h2 {
+  margin: 4px 0 0;
+  color: var(--p018-ink);
+  font-family: var(--p018-font-display);
+  font-size: 23px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.3;
 }
 
-.compact-empty {
+.queue-head p:last-child {
+  margin: 5px 0 0;
+  color: var(--p018-ink-muted);
+  font-size: 12px;
+}
+
+.lead-ticket {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 16px;
+  overflow: hidden;
+  border: 1px solid var(--p018-border);
+  border-radius: var(--p018-radius-md);
+  background:
+    radial-gradient(circle at 96% 0%, var(--p018-accent-soft), transparent 42%),
+    linear-gradient(135deg, var(--p018-paper-raised), var(--p018-paper-sunk));
+  box-shadow: inset 0 1px 0 var(--p018-specular);
+  transition: border-color var(--p018-quick) ease, box-shadow var(--p018-quick) ease;
+}
+
+.lead-ticket:hover {
+  border-color: var(--p018-border-strong);
+  box-shadow: inset 0 1px 0 var(--p018-specular), var(--p018-shadow-soft);
+}
+
+.lead-copy {
+  padding: 20px 0 20px 20px;
+}
+
+.lead-topline {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+}
+
+.lead-pill {
+  border-color: transparent;
+  padding-left: 4px;
+  font-size: 12px;
+}
+
+.lead-pill :deep(.work-order-mark) {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  background: transparent;
+}
+
+.lead-due {
+  color: var(--p018-accent-deep);
+  font-family: var(--p018-font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.lead-type {
+  margin: 15px 0 0;
+  color: var(--p018-ink-muted);
+  font-family: var(--font-family-base);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  line-height: 1.5;
+}
+
+.lead-copy h3 {
+  max-width: 540px;
+  margin: 6px 0 0;
+  color: var(--p018-ink);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.lead-context {
+  max-width: 540px;
+  margin: 7px 0 0;
+  color: var(--p018-ink-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.lead-meta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--spacing-3);
+  margin: 18px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--p018-border);
+}
+
+.lead-meta div {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.lead-meta dt {
+  color: var(--p018-ink-muted);
+  font-size: 12px;
+}
+
+.lead-meta dd {
+  overflow: hidden;
+  margin: 0;
+  color: var(--p018-ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lead-actions {
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--spacing-2);
-  min-height: 36px;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-secondary);
+  margin-top: 18px;
 }
 
-.empty-mark {
-  display: inline-grid;
-  width: 22px;
-  height: 22px;
+.lead-actions svg {
+  width: 18px;
+  height: 18px;
+}
+
+.queue-list {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0 16px 12px;
+  list-style: none;
+}
+
+.queue-list li + li {
+  border-top: 1px solid var(--p018-border);
+}
+
+.queue-row {
+  display: flex;
+  width: 100%;
+  min-height: 62px;
+  align-items: center;
+  gap: var(--spacing-3);
+  padding: 9px 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--p018-press) ease, padding var(--p018-press) ease;
+}
+
+.queue-row:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--p018-brass-soft) 32%, transparent);
+}
+
+.queue-row:active:not(:disabled) {
+  background: var(--p018-brass-soft);
+}
+
+.queue-row:disabled {
+  cursor: default;
+}
+
+.queue-copy {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 3px;
+}
+
+.queue-copy strong {
+  overflow: hidden;
+  color: var(--p018-ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queue-copy span {
+  overflow: hidden;
+  color: var(--p018-ink-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queue-due {
   flex: 0 0 auto;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--color-success-soft);
-  color: var(--color-success-text);
-  font-size: var(--font-size-secondary);
-  font-weight: 700;
+  color: var(--p018-ink-muted);
+  font-family: var(--p018-font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
-.empty-mark-muted {
-  background: var(--color-surface-soft);
-  color: var(--color-text-secondary);
+.queue-due.is-late {
+  color: var(--p018-danger);
+}
+
+.queue-arrow {
+  width: 22px;
+  color: var(--p018-ink-muted);
+  font-size: 15px;
+  text-align: center;
+}
+
+.queue-loading {
+  padding: 4px 16px 16px;
+}
+
+.queue-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2) var(--spacing-3);
+  margin: 0;
+  padding: 22px 20px;
+  color: var(--p018-ink-muted);
+  font-size: 13px;
+}
+
+.queue-state strong {
+  color: var(--p018-ink);
+}
+
+.queue-error {
+  border-top: 1px solid var(--p018-danger-soft);
+  background: var(--p018-danger-soft);
+}
+
+.queue-error strong {
+  color: var(--p018-danger);
+}
+
+.queue-empty {
+  border-top: 1px solid var(--p018-border);
+}
+
+.queue-skeleton-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 88px;
+  align-items: center;
+  gap: var(--spacing-3);
+  min-height: 52px;
+  border-top: 1px solid var(--p018-border);
+}
+
+.skeleton-mark {
+  width: 28px;
+  height: 28px;
+}
+
+.skeleton-copy {
+  width: 64%;
+  height: 12px;
+}
+
+.skeleton-due {
+  width: 72px;
+  height: 12px;
+  justify-self: end;
+}
+
+.load-more {
+  display: flex;
+  width: calc(100% - 32px);
+  min-height: 38px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 16px 16px;
+  padding: 0 14px;
+  border: 1px dashed var(--p018-border-strong);
+  border-radius: var(--p018-radius-sm);
+  background: transparent;
+  color: var(--p018-ink-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.load-more:hover {
+  border-style: solid;
+  background: var(--p018-paper-sunk);
+  color: var(--p018-ink);
+}
+
+.home-rail {
+  display: grid;
+  gap: var(--spacing-3);
+  min-width: 0;
+}
+
+.home-rail :deep(.operations-overview) {
+  border: 1px solid var(--p018-border);
+  border-radius: var(--p018-radius-md);
+  background: var(--p018-paper-raised);
+  box-shadow: var(--p018-shadow-soft);
+}
+
+.home-rail :deep(.operations-overview h2) {
+  font-family: var(--p018-font-display);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.3;
+}
+
+.home-rail :deep(.operations-overview h3) {
+  color: var(--p018-ink-soft);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.home-rail :deep(.overview-heading),
+.home-rail :deep(.metric-line),
+.home-rail :deep(.activity-list li) {
+  border-color: var(--p018-border);
+}
+
+.home-rail :deep(.overview-body) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-3);
+}
+
+.home-rail :deep(.activity-pane) {
+  padding-top: var(--spacing-3);
+  padding-left: 0;
+  border-top: 1px solid var(--p018-border);
+  border-left: 0;
+}
+
+.home-rail :deep(.health-status[data-health='ATTENTION']) {
+  color: var(--p018-accent-deep);
+}
+
+.home-rail :deep(.health-status[data-health='NO_ALERT']) {
+  color: var(--p018-success);
+}
+
+.rail-card {
+  padding: 18px;
+}
+
+.rail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+}
+
+.rail-head h2 {
+  margin: 4px 0 0;
+  color: var(--p018-ink);
+  font-family: var(--p018-font-display);
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.3;
+}
+
+.rail-count {
+  color: var(--p018-accent-deep);
+  font-family: var(--p018-font-display);
+  font-size: 32px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.rail-card > p {
+  margin: 10px 0 0;
+  color: var(--p018-ink-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.rail-link {
+  display: flex;
+  width: 100%;
+  min-height: 40px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 14px;
+  padding: 0 12px;
+  border: 1px solid var(--p018-border);
+  border-radius: var(--p018-radius-sm);
+  background: var(--p018-paper-sunk);
+  color: var(--p018-accent-deep);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--p018-quick) ease, transform var(--p018-press) var(--p018-ease-press);
+}
+
+.rail-link:hover {
+  background: var(--p018-brass-soft);
+}
+
+.rail-link:active {
+  transform: scale(0.99);
+}
+
+.rail-seal {
+  width: 32px;
+  height: 32px;
+  color: var(--p018-brass);
+}
+
+.rail-block {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--p018-border);
+}
+
+.rail-block h3 {
+  margin: 0 0 8px;
+  color: var(--p018-ink-soft);
+  font-size: 13px;
+}
+
+.rail-empty {
+  color: var(--p018-ink-muted);
+  font-size: 12px;
+}
+
+.rail-arrears {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--spacing-2);
+}
+
+.rail-arrears h3 {
+  width: 100%;
+}
+
+.rail-arrears strong {
+  color: var(--p018-ink);
+  font-family: var(--p018-font-display);
+  font-size: 21px;
+  font-weight: 600;
+}
+
+.rail-arrears span {
+  color: var(--p018-ink-muted);
+  font-size: 12px;
 }
 
 .pause-list {
   display: grid;
-  gap: var(--spacing-3);
+  gap: var(--spacing-2);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -562,113 +1228,121 @@ onUnmounted(() => {
 
 .pause-list li {
   display: grid;
-  gap: var(--spacing-1);
-  padding: var(--spacing-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-soft);
+  gap: 2px;
+  padding: 10px;
+  border: 1px solid var(--p018-border);
+  border-radius: var(--p018-radius-xs);
+  background: var(--p018-paper-sunk);
 }
 
 .pause-list strong {
-  color: var(--color-text-primary);
-  font-size: var(--font-size-body);
+  color: var(--p018-ink);
+  font-size: 12px;
 }
 
-.pause-list span,
-.dynamic-note {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-secondary);
-  line-height: var(--line-height-secondary);
+.pause-list span {
+  color: var(--p018-ink-muted);
+  font-size: 12px;
 }
 
-.arrears-total,
-.approval-total {
-  display: flex;
-  align-items: baseline;
-  gap: var(--spacing-2);
-  margin-bottom: var(--spacing-2);
-}
+@media (max-width: 1180px) {
+  .shift-strip {
+    grid-template-columns: minmax(210px, 0.9fr) minmax(0, 1.5fr);
+  }
 
-.arrears-total strong,
-.approval-total strong {
-  color: var(--color-text-primary);
-  font-size: var(--font-size-h1);
-  line-height: var(--line-height-h1);
-}
-
-.arrears-total span,
-.approval-total span {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-body);
-}
-
-.dynamic-note {
-  margin: 0 0 var(--spacing-4);
-}
-
-.approval-total {
-  margin-top: var(--spacing-2);
-}
-
-.work-item-panel {
-  grid-column: 1 / -1;
-}
-
-.work-item-toolbar {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  margin-bottom: var(--spacing-3);
-}
-
-.short-filter {
-  width: 160px;
-}
-
-.work-item-list {
-  display: grid;
-  gap: var(--spacing-2);
-  margin: 0 0 var(--spacing-3);
-  padding: 0;
-  list-style: none;
-}
-
-.work-item-list li {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--spacing-3);
-  padding: var(--spacing-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-soft);
-}
-
-.work-item-main {
-  display: grid;
-  gap: var(--spacing-1);
-  min-width: 0;
-}
-
-.work-item-main strong {
-  color: var(--color-text-primary);
-  font-size: var(--font-size-body);
-}
-
-.work-item-meta {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-secondary);
-}
-
-@media (max-width: 1100px) {
-  .dashboard-grid {
-    grid-template-columns: 1fr;
+  .home-grid {
+    grid-template-columns: minmax(0, 1.4fr) minmax(280px, 0.75fr);
   }
 }
 
-@media (max-width: 640px) {
-  .dynamic-row {
-    grid-template-columns: 1fr;
+@media (max-width: 980px) {
+  .home-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .home-rail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .home-rail :deep(.operations-overview) {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 760px) {
+  .shift-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--spacing-3);
+  }
+
+  .shift-title h1 {
+    font-size: 24px;
+  }
+
+  .head-tools {
+    justify-content: space-between;
+    border-radius: var(--p018-radius-md);
+  }
+
+  .shift-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shift-lead {
+    border-right: 0;
+    border-bottom: 1px solid var(--p018-border);
+  }
+
+  .shift-facts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .shift-fact {
+    padding: 12px;
+  }
+
+  .shift-fact dd {
+    font-size: 26px;
+  }
+
+  .queue-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .lead-ticket {
+    margin: 12px;
+  }
+
+  .lead-copy {
+    padding: 16px;
+  }
+
+  .lead-meta {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .queue-list {
+    padding-inline: 12px;
+  }
+
+  .queue-row {
+    flex-wrap: wrap;
+    padding: 12px 4px;
+  }
+
+  .queue-due {
+    margin-left: 40px;
+  }
+
+  .queue-arrow {
+    display: none;
+  }
+
+  .home-rail {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

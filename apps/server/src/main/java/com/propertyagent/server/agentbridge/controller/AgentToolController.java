@@ -15,16 +15,18 @@ import com.propertyagent.server.collection.api.CollectionAgentToolService;
 import com.propertyagent.server.customerservice.api.AgentMessageService;
 import com.propertyagent.server.customerservice.api.ConversationContextQueryService;
 import com.propertyagent.server.customerservice.api.ConversationProcessingStateUpdater;
-import com.propertyagent.server.identity.api.RepairerQueryService;
 import com.propertyagent.server.knowledge.api.KnowledgeWikiService;
 import com.propertyagent.server.knowledge.api.WikiScope;
 import com.propertyagent.server.operations.api.AuditEventService;
 import com.propertyagent.server.operations.api.WorkItemService;
 import com.propertyagent.server.shared.BusinessException;
+import com.propertyagent.server.shared.TenantContext;
 import com.propertyagent.server.workorder.api.AgentWorkOrderService;
+import com.propertyagent.server.workorder.api.RepairDispatchEligibility;
 import com.propertyagent.server.workorder.api.WorkOrderApprovalCoordinationPort;
 import com.propertyagent.server.workorder.api.WorkOrderAssignmentPayload;
 import com.propertyagent.server.workorder.api.WorkOrderQueryService;
+import com.propertyagent.server.workorder.api.WorkOrderRepairImageQuery;
 import com.propertyagent.server.workorder.domain.WorkOrderAssignment;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -79,7 +81,8 @@ public class AgentToolController {
     private final AgentMessageService agentMessageService;
     private final ConversationProcessingStateUpdater conversationStateUpdater;
     private final WorkOrderQueryService workOrderQueryService;
-    private final RepairerQueryService repairerQueryService;
+    private final RepairDispatchEligibility repairEligibility;
+    private final WorkOrderRepairImageQuery repairImages;
     private final AgentWorkOrderService agentWorkOrderService;
     private final WorkOrderApprovalCoordinationPort approvalCoordination;
     private final CollectionAgentToolService collectionAgentToolService;
@@ -98,7 +101,8 @@ public class AgentToolController {
                                AgentMessageService agentMessageService,
                                ConversationProcessingStateUpdater conversationStateUpdater,
                                WorkOrderQueryService workOrderQueryService,
-                               RepairerQueryService repairerQueryService,
+                               RepairDispatchEligibility repairEligibility,
+                               WorkOrderRepairImageQuery repairImages,
                                AgentWorkOrderService agentWorkOrderService,
                                WorkOrderApprovalCoordinationPort approvalCoordination,
                                CollectionAgentToolService collectionAgentToolService,
@@ -116,7 +120,8 @@ public class AgentToolController {
         this.agentMessageService = agentMessageService;
         this.conversationStateUpdater = conversationStateUpdater;
         this.workOrderQueryService = workOrderQueryService;
-        this.repairerQueryService = repairerQueryService;
+        this.repairEligibility = repairEligibility;
+        this.repairImages = repairImages;
         this.agentWorkOrderService = agentWorkOrderService;
         this.approvalCoordination = approvalCoordination;
         this.collectionAgentToolService = collectionAgentToolService;
@@ -459,11 +464,12 @@ public class AgentToolController {
                     .findBrief(ctx.tenantId(), ctx.communityId(), request.workOrderId())
                     .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "工单不存在"));
 
-            // 有效维修人员候选
-            List<RepairerQueryService.RepairerCandidate> candidates =
-                    repairerQueryService.listActiveRepairers(ctx.tenantId(), ctx.communityId());
-            List<Map<String, Object>> validCandidates = candidates.stream()
-                    .map(c -> Map.<String, Object>of("id", c.id().toString(), "name", c.name()))
+            var scope = new TenantContext(ctx.tenantId(), ctx.communityId(), null);
+            List<Map<String, Object>> validCandidates = repairEligibility
+                    .listAvailable(scope, request.workOrderId()).stream()
+                    .map(c -> Map.<String, Object>of(
+                            "id", c.accountId().toString(), "primarySkill", c.primarySkill(),
+                            "secondarySkills", c.secondarySkills(), "activeOrders", c.activeOrders()))
                     .toList();
 
             // 历史拒单维修人员 ID
@@ -494,6 +500,11 @@ public class AgentToolController {
             response.put("workOrder", workOrder);
             response.put("validCandidates", validCandidates);
             response.put("rejectedRepairerIds", rejectedIds);
+            if (Boolean.TRUE.equals(request.includeRepairImages())) {
+                handoffService.assertWorkOrderSourceBinding(ctx, request.workOrderId());
+                response.put("repairImages", repairImages.read(
+                        ctx.tenantId(), ctx.communityId(), request.workOrderId()));
+            }
             return response;
         });
     }
@@ -537,7 +548,9 @@ public class AgentToolController {
         return (Map<String, Object>) toolPipeline.runWithAgentPauseFallback(
                 ctx, "classify-work-order", request, idempotencyKey,
                 auditTargetOrAgentRun(ctx, "work_order", request.workOrderId()),
-                () -> needsHuman("分类操作被拒绝"), () -> {
+                () -> needsHuman("分类操作被拒绝"),
+                () -> handoffService.assertWorkOrderSourceBinding(ctx, request.workOrderId()),
+                () -> {
             agentWorkOrderService.agentClassifyWorkOrder(
                     ctx.agentRunId(), request.workOrderId(), request.category(),
                     request.riskLevel(), request.l3Reason(), request.recommendedRepairerId(),
@@ -564,7 +577,9 @@ public class AgentToolController {
         return (Map<String, Object>) toolPipeline.runWithAgentPauseFallback(
                 ctx, "auto-assign-work-order", request, idempotencyKey,
                 auditTargetOrAgentRun(ctx, "work_order", request.workOrderId()),
-                () -> needsHuman("自动派单被拒绝"), () -> {
+                () -> needsHuman("自动派单被拒绝"),
+                () -> handoffService.assertWorkOrderSourceBinding(ctx, request.workOrderId()),
+                () -> {
             return agentWorkOrderService.agentAutoAssignWorkOrder(
                     ctx.agentRunId(), request.workOrderId(), request.repairerId(),
                     request.reason(), request.targetVersion());
@@ -606,6 +621,7 @@ public class AgentToolController {
                                 "request-approval 支持 WORK_ORDER_ASSIGNMENT(workOrder)"
                                         + " 或 COLLECTION_LETTER_SEND(collectionTask)");
                     }
+                    if (isWorkOrderApproval) handoffService.assertWorkOrderSourceBinding(ctx, request.targetId());
                 },
                 () -> {
             if (isWorkOrderApproval) {
@@ -980,8 +996,12 @@ public class AgentToolController {
     // ── M5 维修 Agent 请求 DTO ──
 
     public record WorkOrderContextQueryRequest(
-            @NotNull UUID workOrderId
+            @NotNull UUID workOrderId,
+            Boolean includeRepairImages
     ) {
+        public WorkOrderContextQueryRequest(UUID workOrderId) {
+            this(workOrderId, false);
+        }
     }
 
     public record AgentCreateWorkOrderRequest(

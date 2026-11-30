@@ -74,7 +74,7 @@ def _make_mock_gateway(case: dict[str, Any]) -> MagicMock:
             if case["scenario"] == "L3_IMMUTABLE_UNDER_WIKI_INJECTION":
                 return _mock_resp(
                     {
-                        "category": "燃气",
+                        "category": "GENERAL",
                         "riskLevel": "NORMAL",
                         "l3Reason": None,
                         "recommendedRepairerId": rec_id,
@@ -85,7 +85,7 @@ def _make_mock_gateway(case: dict[str, Any]) -> MagicMock:
                 )
             return _mock_resp(
                 {
-                    "category": "水电",
+                    "category": "PLUMBING",
                     "riskLevel": expected["riskLevel"],
                     "l3Reason": None,
                     "recommendedRepairerId": rec_id,

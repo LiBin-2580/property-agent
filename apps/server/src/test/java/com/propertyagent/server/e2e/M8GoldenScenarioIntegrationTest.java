@@ -607,15 +607,20 @@ class M8GoldenScenarioIntegrationTest {
         UUID woAgentRunId = UUID.randomUUID();
         seed.update("INSERT INTO agent_run(id,tenant_id,community_id,agent_run_id,agent_type,status,"
                 + "payload_version,payload,registration_key,correlation_id)"
-                + " VALUES(?,?,?,?,?,'QUEUED','v1','{}'::jsonb,?,?)",
+                + " VALUES(?,?,?,?,?,'QUEUED','v1',?::jsonb,?,?)",
                 UUID.randomUUID(), TENANT_ID, COMMUNITY_ID, woAgentRunId, "WORK_ORDER",
-                "golden-wo-agent:" + woAgentRunId, correlationId);
+                "{\"workOrderId\":\"" + workOrderId + "\"}", "golden-wo-agent:" + woAgentRunId, correlationId);
 
-        // 7b. Classify work order via Agent Tool
+        // 7b. Configure the single available plumber and classify through the Agent Tool.
+        seed.update("""
+                INSERT INTO repairer_skill_profile
+                    (tenant_id, community_id, account_id, primary_skill, on_duty, max_active_orders)
+                VALUES (?, ?, ?, 'PLUMBING', true, 3)
+                """, TENANT_ID, COMMUNITY_ID, ROLE004_ID);
         Integer woVersion = seed.queryForObject(
                 "SELECT version FROM work_order WHERE id=?", Integer.class, workOrderId);
         String classifyBody = String.format(
-                "{\"workOrderId\":\"%s\",\"category\":\"水管维修\",\"riskLevel\":\"NORMAL\","
+                "{\"workOrderId\":\"%s\",\"category\":\"PLUMBING\",\"riskLevel\":\"NORMAL\","
                         + "\"recommendedRepairerId\":\"%s\",\"recommendationReason\":\"唯一候选\","
                         + "\"confidence\":0.95,\"targetVersion\":%d}",
                 workOrderId, ROLE004_ID, woVersion);

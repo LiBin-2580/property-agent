@@ -25,7 +25,7 @@ function navigate(path: string, key: string): void {
       :class="['tab-item', { active: item.key === current }]"
       @click="navigate(item.path, item.key)"
     >
-      <text class="tab-icon">{{ item.icon }}</text>
+      <image class="tab-icon" :src="item.iconPath" mode="aspectFit" />
       <text class="tab-label">{{ item.label }}</text>
     </button>
   </view>
@@ -41,8 +41,8 @@ function navigate(path: string, key: string): void {
   display: grid;
   padding: 10rpx 18rpx calc(10rpx + env(safe-area-inset-bottom));
   border-top: 1rpx solid var(--pa-border);
-  background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 -10rpx 30rpx rgba(15, 23, 42, 0.06);
+  background: var(--pa-surface);
+  box-shadow: 0 -10rpx 30rpx rgba(44, 39, 30, 0.07);
 }
 
 .tab-item {
@@ -50,9 +50,10 @@ function navigate(path: string, key: string): void {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 82rpx;
+  min-height: 84rpx;
   margin: 0;
   padding: 6rpx 2rpx;
+  border-radius: 18rpx;
   color: var(--pa-text-muted);
   background: transparent;
   font-size: 22rpx;
@@ -61,7 +62,8 @@ function navigate(path: string, key: string): void {
 
 .tab-item.active {
   color: var(--pa-primary);
-  font-weight: 700;
+  background: var(--pa-primary-soft);
+  font-weight: 600;
 }
 
 .tab-icon,
@@ -70,12 +72,12 @@ function navigate(path: string, key: string): void {
 }
 
 .tab-icon {
-  height: 30rpx;
-  font-size: 29rpx;
+  width: 38rpx;
+  height: 38rpx;
 }
 
 .tab-label {
-  margin-top: 5rpx;
+  margin-top: 3rpx;
 }
 
 </style>

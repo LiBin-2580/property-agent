@@ -5,6 +5,7 @@ vi.mock('@/api/authApi', () => ({
   API_BASE_URL: 'http://localhost/api/v1', httpClient: { request },
   sessionCookieJar: { cookieHeader: () => 'SESSION=test', xsrfToken: () => 'csrf-test' },
 }))
+import { uploadOwnerWorkOrderImages } from '@/api/ownerApi'
 import { acceptRepairWorkOrder, completeRepairWorkOrder, rejectRepairWorkOrder, uploadRepairWorkOrderImages } from '@/api/repairApi'
 
 const upload = vi.fn()
@@ -45,5 +46,26 @@ describe('repair API transport', () => {
     }))
     await expect(uploadRepairWorkOrderImages('wo1', ['a.jpg'])).rejects.toMatchObject({ statusCode: 400, problem: { code: 'INVALID_FILE' } })
     await expect(uploadRepairWorkOrderImages('wo1', ['a.jpg'])).rejects.toThrow('附件上传响应缺少文件 ID')
+  })
+})
+
+describe('owner image transport', () => {
+  it('uploads a native temporary path after image normalization to the owner attachment route', async () => {
+    upload.mockImplementation((options: UniApp.UploadFileOption) => {
+      expect(options.url).toBe('http://localhost/api/v1/owner/work-orders/wo%2F1/attachments')
+      expect(options.filePath).toBe('normalized.jpg')
+      expect(options.name).toBe('files')
+      expect(options.header).toEqual({ Cookie: 'SESSION=test', 'X-XSRF-TOKEN': 'csrf-test' })
+      options.success?.({ statusCode: 201, data: '[{"fileId":"owner-photo"}]', errMsg: 'ok' })
+    })
+    await expect(uploadOwnerWorkOrderImages('wo/1', ['wxfile://tmp/native-photo'])).resolves.toEqual([{ fileId: 'owner-photo' }])
+  })
+
+  it('reports a rejected upload rather than treating it as a valid photo', async () => {
+    upload.mockImplementation((options: UniApp.UploadFileOption) => options.success?.({
+      statusCode: 400, data: '{"code":"INVALID_FILE","detail":"附件无效"}', errMsg: 'ok',
+    }))
+    await expect(uploadOwnerWorkOrderImages('wo1', ['wxfile://tmp/native-photo']))
+      .rejects.toMatchObject({ statusCode: 400, problem: { code: 'INVALID_FILE' } })
   })
 })

@@ -82,11 +82,11 @@ onShow(load)
 
 <style scoped>
 .hero-actions { display: flex; justify-content: flex-end; margin-top: 18rpx; }
-.logout-button { min-height: 58rpx; margin: 0; padding: 0 24rpx; border: 1rpx solid rgba(255, 255, 255, .42); border-radius: 999rpx; color: #fff; background: rgba(255, 255, 255, .14); font-size: 23rpx; line-height: 58rpx; }
+.logout-button { min-height: 58rpx; margin: 0; padding: 0 24rpx; border: 1rpx solid rgba(252, 250, 243, .42); border-radius: 999rpx; color: var(--pa-surface); background: rgba(252, 250, 243, .14); font-size: 23rpx; line-height: 58rpx; }
 .unit-card { padding: 6rpx 28rpx; }
 .unit-row { display: flex; align-items: center; justify-content: space-between; padding: 26rpx 0; border-bottom: 1rpx solid var(--pa-border); }
 .unit-row:last-child { border-bottom: 0; }
-.unit-name { display: block; font-size: 31rpx; font-weight: 750; }
+.unit-name { display: block; font-size: 31rpx; font-weight: 600; }
 .unit-caption { display: block; margin-top: 6rpx; color: var(--pa-text-muted); font-size: 22rpx; }
 .payer-badge { padding: 8rpx 14rpx; border-radius: 999rpx; color: var(--pa-primary); background: var(--pa-primary-soft); font-size: 21rpx; }
 .metric-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14rpx; margin-top: 24rpx; }
@@ -94,6 +94,6 @@ onShow(load)
 .service-card { display: flex; flex-direction: column; align-items: flex-start; min-height: 230rpx; margin: 0; padding: 28rpx; text-align: left; }
 .service-card.wide { grid-column: 1 / -1; min-height: 190rpx; }
 .service-icon { color: var(--pa-primary); font-size: 42rpx; }
-.service-title { margin-top: 18rpx; font-size: 30rpx; font-weight: 750; }
+.service-title { margin-top: 18rpx; font-size: 30rpx; font-weight: 600; }
 .service-desc { margin-top: 8rpx; color: var(--pa-text-muted); font-size: 23rpx; line-height: 1.55; }
 </style>
