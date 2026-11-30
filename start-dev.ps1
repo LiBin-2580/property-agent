@@ -2,7 +2,8 @@
 start-dev.ps1 - 物业 Agent 本地开发环境一键脚本（开发用，非生产）
 
 用法:
-  .\start-dev.ps1            启动：PostgreSQL/MinIO/Nginx 容器 + Java API + Agent Runtime，等待健康
+  .\start-dev.ps1            启动或确认就绪：已健康时跳过重启，只补齐容器与缺失服务
+  .\start-dev.ps1 -Restart   强制重启 Java API 与 Agent Runtime
   .\start-dev.ps1 -Stop      停止两个后端服务进程（Docker 容器保留，数据不丢）
   .\start-dev.ps1 -Status    查看当前服务状态
 
@@ -14,7 +15,8 @@ start-dev.ps1 - 物业 Agent 本地开发环境一键脚本（开发用，非生
 #>
 param(
     [switch]$Stop,
-    [switch]$Status
+    [switch]$Status,
+    [switch]$Restart
 )
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -220,6 +222,8 @@ if ($Status) {
     exit 0
 }
 
+$phaseTimer = [System.Diagnostics.Stopwatch]::StartNew()
+
 # 1. Docker 基础设施
 Write-Host "==> 检查 Docker 基础设施（compose: $ComposeDir）" -ForegroundColor Cyan
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { throw "未找到 docker 命令，请先安装并启动 Docker Desktop。" }
@@ -227,6 +231,7 @@ Invoke-WithoutModelCredentials {
     & docker compose -f (Join-Path $ComposeDir "docker-compose.yml") up -d --pull never
     if ($LASTEXITCODE -ne 0) { throw "docker compose up 失败，请检查 Docker 是否已启动。" }
 }
+Write-Host ("  基础设施检查完成（{0:N1}s）" -f $phaseTimer.Elapsed.TotalSeconds) -ForegroundColor DarkGray
 
 # 2. 等待 PostgreSQL
 Write-Host "==> 等待 PostgreSQL 就绪（$env:POSTGRES_HOST:$env:POSTGRES_PORT）" -ForegroundColor Cyan
@@ -234,6 +239,19 @@ $deadline = (Get-Date).AddSeconds(90)
 while (-not (Test-PortOpen $env:POSTGRES_PORT)) {
     if ((Get-Date) -gt $deadline) { throw "PostgreSQL 90 秒内未就绪，请检查 docker compose ps。" }
     Start-Sleep -Seconds 3
+}
+Write-Host ("  PostgreSQL 已就绪（累计 {0:N1}s）" -f $phaseTimer.Elapsed.TotalSeconds) -ForegroundColor DarkGray
+
+# 2.5 已健康时跳过重启：避免每次重复 Maven 编译与服务重启
+if (-not $Restart) {
+    $pyOk = Test-ServiceHealth "http://127.0.0.1:$env:AGENT_RUNTIME_PORT/healthz" "ok"
+    $javaOk = Test-ServiceHealth "http://127.0.0.1:$env:SERVER_PORT/actuator/health" "UP"
+    $ready = Get-RuntimeReadiness
+    if ($pyOk -and $javaOk -and $ready.StatusCode -eq 200) {
+        Show-Status
+        Write-Host ("服务已健康，跳过重启（{0:N1}s）。需要强制重启请执行 .\start-dev.ps1 -Restart" -f $phaseTimer.Elapsed.TotalSeconds) -ForegroundColor Green
+        exit 0
+    }
 }
 
 # 3. 启动 Agent Runtime（Python）
@@ -270,14 +288,15 @@ try {
             Remove-Item -LiteralPath ("Env:" + $entry.Name)
         }
     }
-    Start-Process -FilePath $RuntimePython -ArgumentList "-m","uvicorn","main:app","--app-dir","src","--port",$env:AGENT_RUNTIME_PORT `
-        -WorkingDirectory $RuntimeDir -RedirectStandardOutput $pyLog -RedirectStandardError "$pyLog.err" -WindowStyle Hidden | Out-Null
+    $runtimeProc = Start-Process -FilePath $RuntimePython -ArgumentList "-m","uvicorn","main:app","--app-dir","src","--port",$env:AGENT_RUNTIME_PORT `
+        -WorkingDirectory $RuntimeDir -RedirectStandardOutput $pyLog -RedirectStandardError "$pyLog.err" -WindowStyle Hidden -PassThru
 } finally {
     foreach ($key in $removedEnvironment.Keys) {
         Set-Item -LiteralPath ("Env:" + $key) -Value $removedEnvironment[$key]
     }
 }
 Write-Host "  日志: $pyLog"
+Write-Host ("  Runtime 已拉起（累计 {0:N1}s）" -f $phaseTimer.Elapsed.TotalSeconds) -ForegroundColor DarkGray
 
 # 4. 启动 Java API
 Write-Host "==> 启动 Java API（端口 $env:SERVER_PORT）" -ForegroundColor Cyan
@@ -285,15 +304,16 @@ Resolve-JavaHome
 Write-Host "  JAVA_HOME=$env:JAVA_HOME"
 Stop-PortProcess ($env:SERVER_PORT) "Java API"
 $javaLog = Join-Path $LogDir "server.log"
-Invoke-WithoutModelCredentials {
-    Start-Process -FilePath "cmd.exe" -ArgumentList "/c","mvnw.cmd spring-boot:run" `
-        -WorkingDirectory $ServerDir -RedirectStandardOutput $javaLog -RedirectStandardError "$javaLog.err" -WindowStyle Hidden | Out-Null
+$javaProc = Invoke-WithoutModelCredentials {
+    Start-Process -FilePath "cmd.exe" -ArgumentList "/c","mvnw.cmd -Dmaven.test.skip=true spring-boot:run" `
+        -WorkingDirectory $ServerDir -RedirectStandardOutput $javaLog -RedirectStandardError "$javaLog.err" -WindowStyle Hidden -PassThru
 }
-Write-Host "  日志: $javaLog"
+Write-Host "  Java 正在编译并启动（改代码后首次可能 30-60 秒），日志: $javaLog"
 
 # 5. 健康检查轮询
-Write-Host "==> 等待服务健康检查" -ForegroundColor Cyan
+Write-Host "==> 等待服务健康检查（首次编译或改代码后可能需要 30-60 秒）" -ForegroundColor Cyan
 $deadline = (Get-Date).AddSeconds(150)
+$lastProgress = Get-Date
 $pyOk = $javaOk = $false
 $ready = $null
 while ((Get-Date) -lt $deadline) {
@@ -301,13 +321,37 @@ while ((Get-Date) -lt $deadline) {
     $javaOk = Test-ServiceHealth "http://127.0.0.1:$env:SERVER_PORT/actuator/health" "UP"
     $ready = Get-RuntimeReadiness
     if ($pyOk -and $javaOk -and $ready.StatusCode -eq 200) { break }
-    Start-Sleep -Seconds 5
+
+    # 子进程已退出且未就绪时立即失败，不再空等满 150 秒
+    if (($runtimeProc -and $runtimeProc.HasExited -and -not $pyOk) -or
+        ($javaProc -and $javaProc.HasExited -and -not $javaOk)) { break }
+
+    if (((Get-Date) - $lastProgress).TotalSeconds -ge 10) {
+        $pending = @()
+        if (-not $pyOk) { $pending += "Agent Runtime" }
+        if (-not $javaOk) { $pending += "Java API" }
+        if ($ready.StatusCode -ne 200) { $pending += "模型配置" }
+        $progressLine = Get-Content $javaLog -Tail 1 -ErrorAction SilentlyContinue
+        $suffix = if ($progressLine) { "；Java 日志：$progressLine" } else { "" }
+        Write-Host ("  等待中（{0:N0}s）：{1} 未就绪{2}" -f $phaseTimer.Elapsed.TotalSeconds, ($pending -join "、"), $suffix) -ForegroundColor DarkGray
+        $lastProgress = Get-Date
+    }
+    Start-Sleep -Seconds 2
 }
+Write-Host ("  健康检查完成（累计 {0:N1}s）" -f $phaseTimer.Elapsed.TotalSeconds) -ForegroundColor DarkGray
 
 Show-Status
 $pyOk = Test-ServiceHealth "http://127.0.0.1:$env:AGENT_RUNTIME_PORT/healthz" "ok"
 $javaOk = Test-ServiceHealth "http://127.0.0.1:$env:SERVER_PORT/actuator/health" "UP"
 $ready = Get-RuntimeReadiness
+if (-not ($pyOk -and $javaOk -and $ready.StatusCode -eq 200)) {
+    foreach ($log in @($pyLog, "$pyLog.err", $javaLog, "$javaLog.err")) {
+        if ((Test-Path $log) -and ((Get-Item $log).Length -gt 0)) {
+            Write-Host "  --- $log（最后 5 行）---" -ForegroundColor Yellow
+            Get-Content $log -Tail 5 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $_" -ForegroundColor DarkGray }
+        }
+    }
+}
 Assert-ServicesReady $pyOk $javaOk
 if ($ready.StatusCode -ne 200) {
     throw "模型配置不可用（$(Get-RuntimeFailureCode $ready)）。请检查本地 .env 与 Runtime 日志 $LogDir\agent-runtime.log(.err)。"
