@@ -3,9 +3,9 @@ title: M1 工程底座与验证基线落地计划
 plan_id: P002
 status: Active
 version: 0.1.0
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - 曾旭辉
+  - 纵向业务负责人
 created_at: 2026-08-07
 last_updated: 2026-08-07
 scope:
@@ -230,7 +230,7 @@ governing_document: docs/09-delivery-plan.md（M1 里程碑）
 ### 复盘要点
 
 - **文档与实现偏差在里程碑内收口**：P002 落实过程中 Python 版本、浏览器/性能基准、精确版本、统一命令等多处"文档期望 vs 实现证据"偏差，在归档 P001 前通过 docs-calibration 一次性校准，避免带病进入 M2。
-- **AI 代验收有效性**：opencode 真实运行命令并留存输出（健康检查、psql 查询、签名客户端），避免"理论上通过"的空口断言；曾旭辉独立复核机制保留。
+- **AI 代验收有效性**：opencode 真实运行命令并留存输出（健康检查、psql 查询、签名客户端），避免"理论上通过"的空口断言；纵向业务负责人独立复核机制保留。
 - **遗留事项**：push main 触发路径待 PR 合入后观察；真实 MiMo 密钥联调延后 M4；k6 版本在首次压测时锁定；CI actions 弃用告警（Node 20 强制、setup-java v4→v5）留待后续升级。
 
 ## 15. 修订记录

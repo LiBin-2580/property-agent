@@ -3,9 +3,9 @@ title: 管理端 API 缺口评审计划
 plan_id: P015
 status: Archived
 version: 1.2.4
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - 曾旭辉
+  - 纵向业务负责人
 created_at: 2026-09-28
 last_updated: 2026-11-19
 scope:

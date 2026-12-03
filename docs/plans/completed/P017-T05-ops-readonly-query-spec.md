@@ -2,7 +2,7 @@
 title: P017-T05 工作对话运营只读查询（审计与审批）设计
 status: Archived
 version: 0.2.2
-owner: 李彬
+owner: 项目负责人
 reviewers:
   - Antigravity 独立代码 Review 会话
 created_at: 2026-11-23
@@ -198,7 +198,7 @@ related_documents:
 
 ## 11. 负责人决策记录
 
-2026-11-23，负责人（李彬）确认 D1–D7。2026-11-24，负责人确认当前 v0.2.1 可直接实施，按下表保留 D8、D9。
+2026-11-23，项目负责人确认 D1–D7。2026-11-24，负责人确认当前 v0.2.1 可直接实施，按下表保留 D8、D9。
 
 | # | 问题 | 决定（已确认） |
 |---|---|---|
@@ -241,6 +241,6 @@ related_documents:
 
 - 2026-11-24 v0.2.2：补记按 v0.2.1 授权实施的验证证据。解决 Modulith 跨模块依赖（引入 StaffAuditQueryPort / StaffApprovalQueryPort）；收口 Review F-01（v1 历史只读兼容、未知目录摘要排除与模型上下文强隔离）、F-02（日期倒置/超限 422 规范化与单边闭合）、F-03（8 条固定 Eval 与真实 PostgreSQL 页面-工具等价断言）；记录 FinanceChatIntegrationTest 54 项全绿证据；登记本地完整门禁和 Level C 独立代码 Review 通过；补全 MAN-01～MAN-06 人工验收清单。
 - 2026-11-24 v0.2.1：负责人确认实施，记录 D8、D9 和 Coding Readiness，状态由 Review 转为 Active，明确与 Phase 1 的基线及交付边界。
-- 2026-11-23 v0.2.0：负责人（李彬）确认 D1–D7 建议默认值；自查发现 `ops.approval.query` 参数名 `scope` 与 Runtime `_RESERVED` 保留字冲突，改为 `view`；状态 Draft→Review。
+- 2026-11-23 v0.2.0：项目负责人确认 D1–D7 建议默认值；自查发现 `ops.approval.query` 参数名 `scope` 与 Runtime `_RESERVED` 保留字冲突，改为 `view`；状态 Draft→Review。
 - 2026-11-23 v0.2.1：独立复核（5 Major/5 Minor）后差量修订——复用对象更正为 `AuditEventQueryService`；新增 D8（两读取服务角色/操作者入参显式化，方案 a）与 D9（移除 `actionType`）；Runtime `_File.tools` 上限、`_File.version` Literal 与 Java `version()` getter 补入 lockstep；前端 `capabilityTags`/`examples` 与 demo.py 兜底文案中性化纳入 §7；统一时间窗口缺省执行与非法参数拒绝口径（不新增澄清字段类型）；明确旧 digest 的 fail-closed 与历史锚点行为；删除跨页 aggregates。
 - 2026-11-23：依据管理员实测（工作对话仅能查财务、审计/审批无工具）与代码核对（`StaffToolCatalog.KNOWN` 锁定、角色白名单、`_RESERVED` 参数黑名单、审批/审计 API 角色矩阵）创建 Draft v0.1.0；提出两个 L1 只读工具、可见性等价不变量与 B1–B7 Blocking 清单。

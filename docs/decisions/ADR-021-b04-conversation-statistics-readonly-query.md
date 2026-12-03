@@ -2,9 +2,9 @@
 title: B04 07.b 会话统计专用只读组合查询边界
 status: Active
 version: 1.0.0
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - 李彬
+  - 项目负责人
 last_updated: 2026-10-07
 last_reviewed: 2026-10-07
 source_of_truth_for:

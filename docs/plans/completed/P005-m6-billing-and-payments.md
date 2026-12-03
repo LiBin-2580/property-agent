@@ -3,9 +3,9 @@ title: M6 账单与缴费落地计划
 plan_id: P005
 status: Completed
 version: 1.1.0
-owner: 曾旭辉
+owner: 纵向业务负责人
 reviewers:
-  - 曾旭辉
+  - 纵向业务负责人
 created_at: 2026-08-21
 last_updated: 2026-08-22
 scope:
@@ -277,7 +277,7 @@ api-client 已按契约 v1.0.3 生成且含 M6 全部 16 个操作类型（M2-5 
 
 （决策需项目负责人确认后生效；假设不改变业务含义，记录并等待确认。）
 
-- **决策 1（项目负责人已确认，2026-08-21）**：**M6 由曾旭辉独立执行**（原 Delivery Plan §2.5/§6.2 记载李彬负责 M6 账单与缴费；团队调整后由曾旭辉执行，与 P004 决策 3 同模式）；**同步动作在 ExecPlan 批准时立即执行（更新 `docs/09-delivery-plan.md` §2.5 分工、§6.2 并行表与 M6 节负责人），不等 M6-8**。执行窗口与依赖：M6 与 M4（P006，李彬）/M5（P007，李彬）并行推进（Delivery Plan §6.2：M6 与 M3—M5 并行被完全吸收）；`cancelBill` 的审批失效接线依赖 M5 approval 模块合入 main（未合入前该子项顺延并登记 TODO，M6 其余交付不受阻）；催缴终止接线依赖 M7（Delivery Plan 假设 4，M6 完成定义不要求该联动）。理由：M6 前置依赖仅 M2（已完成），与 M4/M5 无模块路径重叠，并行不产生冲突；审批失效属 workflow 跨聚合接线，以 approval 表存在为前提。
+- **决策 1（项目负责人已确认，2026-08-21）**：**M6 由纵向业务负责人独立执行**（原 Delivery Plan §2.5/§6.2 记载项目负责人负责 M6 账单与缴费；团队调整后由纵向业务负责人执行，与 P004 决策 3 同模式）；**同步动作在 ExecPlan 批准时立即执行（更新 `docs/09-delivery-plan.md` §2.5 分工、§6.2 并行表与 M6 节负责人），不等 M6-8**。执行窗口与依赖：M6 与 M4（P006，项目负责人）/M5（P007，项目负责人）并行推进（Delivery Plan §6.2：M6 与 M3—M5 并行被完全吸收）；`cancelBill` 的审批失效接线依赖 M5 approval 模块合入 main（未合入前该子项顺延并登记 TODO，M6 其余交付不受阻）；催缴终止接线依赖 M7（Delivery Plan 假设 4，M6 完成定义不要求该联动）。理由：M6 前置依赖仅 M2（已完成），与 M4/M5 无模块路径重叠，并行不产生冲突；审批失效属 workflow 跨聚合接线，以 approval 表存在为前提。
 - **决策 2（项目负责人已确认，2026-08-22）**：并行计划 Migration 编号全局分配（与 P007 决策 3 同一纪律）——P006（M4）V12~V13、P007（M5）V14~V15、P005（M6）**V16~V17**；各分支编号互不重叠，合入 main 顺序不影响 Flyway 单调性；后续 ExecPlan 创建时先登记编号占用；若未来出现乱序合入，由合入 PR 重命名低版本文件保持单调，不启用 flyway outOfOrder。
 - **假设 1（项目负责人已确认，2026-08-22）**：账单到期日（dueDate）生成规则 = periodEnd + 15 天固定宽限期（V1 不提供配置）。
 - **假设 2**：账单号（no）格式 `BILL-<yyyymmdd>-<6 位序列>`（tenant 维度唯一）；**唯一性由数据库约束 UNIQUE (tenant_id, no) 兜底（V16 Migration 落地，System Design §7.3），应用层序列生成器（Redis 不存在，用 PostgreSQL 序列或日期+随机/计数）保证生成期唯一，冲突时数据库约束拒绝并重试**。
@@ -297,7 +297,7 @@ M6 实现、自验与 PR #30 Review 修复与遗漏收口已完成：V16/V17、�
 - 2026-08-21：创建初版计划，作为 Delivery Plan M6 里程碑的实施 ExecPlan（P005）；完成编码就绪检查（无未解决 Blocking）并登记决策 1/2（并行窗口与依赖、Migration 编号纪律）与假设 1~7 待项目负责人确认；与 M4（P006）/M5（P007）的并行关系、Migration 编号全局分配（V16~V17）登记在 §2/§6/§13。
 - 2026-08-21：审查修正（4 项建议全部采纳）：假设 2 账单号唯一性明确为数据库约束 UNIQUE (tenant_id, no) 兜底 + 应用层序列生成（V16 落地）；M6-4 冲销/更正金额校验精确化（调整后 paid_amount 不得为负，否则 400 code=ADJUSTMENT_EXCEEDS_PAID，单事务内校验重算）；M6-7 补 getCustomerServiceBillSummary 回归断言（13 字段白名单不变、金额格式不变、新增列不进摘要、承诺/争议恒 null）；V16 部分唯一索引补 community_id 省略说明（V1 单 Community，与 System Design §7.3 一致）。
 - 2026-08-21：第三轮深度审查修正（21 项全部采纳）：§2/§3.2 补跨模块交叉点（customerservice 摘要服务回归、agentQueryContext 复用不修改、M7 直接查 bill 表/M8 直接调统计接口不预留专用接口）；生效期间重叠校验口径明确（后端不阻断不加契约字段，前端基于 listChargeStandards 自查提示）；basis 格式明确为可读计算式字符串（假设 8）；分配 UI 交互精确化（前端实时校验禁用/标红 + 后端 400 兜底）；账单号生成器明确（PostgreSQL 序列 bill_no_seq 全局序列 + 应用层拼接，假设 2）；测试补五场景（重叠标准 200 且按生效期间取用、预览过期 409 PREVIEW_EXPIRED、并发确认 409 BILL_GENERATION_CONFLICT、冲销超已缴 400 ADJUSTMENT_EXCEEDS_PAID、非本人房屋 403）；M6-8 补追踪矩阵 TEST 映射核对；Design System 不新增 token（状态标签色复用 EP 映射）；TODO 标记规范（代码注释 + GitHub Issue）；V16 补查询支撑索引（tenant_id+status+period_start、tenant_id+status+due_date，M9 压测验证）；缴费登记与冲销/更正操作审计字段清单明确。
-- 2026-08-21：**M6 负责人变更登记（项目负责人确认 2026-08-21）：M6 由曾旭辉独立开发（原记载李彬）；M4/M5 由李彬独立开发（P006 决策 1/P007 决策 1 已确认）**；本文件 owner 同步为曾旭辉；Delivery Plan §2.5/§6.2/M6 节负责人同步随 ExecPlan 批准时执行（决策 1）。
+- 2026-08-21：**M6 负责人变更登记（项目负责人确认 2026-08-21）：M6 由纵向业务负责人独立开发（原记载项目负责人）；M4/M5 由项目负责人独立开发（P006 决策 1/P007 决策 1 已确认）**；本文件 owner 同步为纵向业务负责人；Delivery Plan §2.5/§6.2/M6 节负责人同步随 ExecPlan 批准时执行（决策 1）。
 - 2026-08-22：项目负责人确认 P005 全部待确认决策与假设；编码就绪复核 Ready，计划转为 Active v1.0.0，并确认在 `feature/m6-billing-and-payments` 分支持续实施至 M6 完成。
 - 2026-08-22：M6-1~M6-8 实现与自验完成，计划升级 v1.1.0、状态转 Review；按项目负责人“稍后 Review”要求保留在 active，Review 通过后再归档。
 - 2026-08-22：完成 PR #30 两份 Code Review 的逐项裁定与修复：过期幂等接管、批量有序加锁/序列申请、统计日期参数化、场景化强类型 DTO、前端整数分金额校验与 409 提示测试；累计冲销边界用例锁定争议结论；`npm run verify` 全绿（Java 113、前端 20、Python 23），进入复审。

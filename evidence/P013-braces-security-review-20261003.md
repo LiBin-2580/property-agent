@@ -6,10 +6,10 @@
 
 ## 已完成审批和最终门禁
 
-2026-10-03 20:39 CST，李彬在 [PR #50 评论](https://github.com/LiBin-2580/property-agent/pull/50#issuecomment-5969251546) 明确确认“review通过，同意合并”；覆盖 head `cebbedf`（含 ADR-017 v1.1.0），PR 已由李彬合入 main（`1d85043`）。两个 CI check 均成功，见 [CI run 37107176423](https://github.com/LiBin-2580/property-agent/actions/runs/37107176423)。
+2026-10-03 20:39 CST，项目负责人在 PR #50 评论 明确确认“review通过，同意合并”；覆盖 head `cebbedf`（含 ADR-017 v1.1.0），PR 已由项目负责人合入 main（`1d85043`）。两个 CI check 均成功，见 CI run 37107176423。
 ADR-017 已登记为 Active v1.1.1；正式微信录屏继续延期，P012-6b/P013 未关闭。
 
-- PR：[PR #50](https://github.com/LiBin-2580/property-agent/pull/50)
+- PR：PR #50
 - 提交：`a175fb2842a7d3d3f580af512dc3547e7afd213a`
 - `CI / 统一验证（npm run verify）`：成功。
 - `CI / 安全扫描（verify:security）`：32 秒后失败；OSV-Scanner 报告 `braces@3.0.3` 命中 [GHSA-vfj7-8cjw-p6xm](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm)，CVSS 8.7，当前无修复版本，退出码 1。
@@ -40,13 +40,13 @@ ADR-017 已登记为 Active v1.1.1；正式微信录屏继续延期，P012-6b/P0
 
 ## Review 要求（已由 PR #50 审批满足）
 
-ADR-017 v1.1.0 已重新进入 `Review`。李彬需确认：
+ADR-017 v1.1.0 已重新进入 `Review`。项目负责人需确认：
 
 1. 接受上述仅限本地/隔离 CI 构建的可达性判断；
 2. 接受确切 GHSA ID 的临时例外，而非包级静默放行；
 3. 接受 2026-10-31 到期和正式发布前必须清零的边界。
 
-上述要求已随李彬对 PR #50 的确认和合并收口，ADR-017 已登记为 `Active v1.1.1`。
+上述要求已随项目负责人对 PR #50 的确认和合并收口，ADR-017 已登记为 `Active v1.1.1`。
 
 ## 验证计划
 

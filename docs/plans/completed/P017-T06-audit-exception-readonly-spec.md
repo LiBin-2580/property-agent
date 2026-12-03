@@ -2,9 +2,9 @@
 title: P017-T06 工作对话审计异常处置只读查询设计
 status: Archived
 version: 0.1.1
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - 独立审查（2026-11-25）：未参与实现的 ZCode 子智能体；负责人目标环境验收待李彬
+  - 独立审查（2026-11-25）：未参与实现的 ZCode 子智能体；负责人目标环境验收待项目负责人
 created_at: 2026-11-24
 last_updated: 2026-11-27
 plan_id: P017-T06

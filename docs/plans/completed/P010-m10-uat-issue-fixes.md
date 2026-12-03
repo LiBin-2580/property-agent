@@ -2,7 +2,7 @@
 title: P010 M10 UAT 问题修复
 status: Active
 version: 1.0.23
-owner: 李彬
+owner: 项目负责人
 created: 2026-09-09
 last_updated: 2026-09-28
 related_documents:
@@ -137,8 +137,8 @@ M8（人工 UAT 发现的问题）。
 
 ## 8. 负责人
 
-- 李彬：后端 API 修复、Agent 逻辑修复、文档补充
-- 曾旭辉：前端 UI 修复
+- 项目负责人：后端 API 修复、Agent 逻辑修复、文档补充
+- 纵向业务负责人：前端 UI 修复
 
 ## 9. 风险与假设
 

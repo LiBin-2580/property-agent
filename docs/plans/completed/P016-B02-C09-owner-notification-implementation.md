@@ -2,7 +2,7 @@
 title: P016-B02-C09 业主站内公告批次实施
 status: Archived
 version: 0.3.0
-owner: 李彬
+owner: 项目负责人
 last_updated: 2026-10-03
 source_of_truth_for:
   - C09 实施顺序与验证状态

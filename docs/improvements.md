@@ -2,7 +2,7 @@
 title: 产品改进记录
 status: Active
 version: 1.2.1
-owner: 李彬
+owner: 项目负责人
 last_updated: 2026-10-16
 source_of_truth_for:
   - 已发现的产品体验问题
@@ -354,7 +354,7 @@ status = (reply_kind == ANSWER) ? WAITING_OWNER : WAITING_STAFF
 ## IMP-007：Agent 进入终态时轮询提前停止，最后回复可能不显示
 
 **发现日期**: 2026-09-19
-**发现场景**: 李彬本地联调
+**发现场景**: 项目负责人本地联调
 **严重程度**: 高（后端已有回复但业主端和管理端可能永久缺少最后一条 Agent 气泡）
 
 ### 问题描述

@@ -4,9 +4,9 @@ decision_id: ADR-022
 status: Active
 date: 2026-10-08
 owners:
-  - 李彬
+  - 项目负责人
 reviewers:
-  - Codex（受李彬委托执行实施与验证）
+  - Codex（受项目负责人委托执行实施与验证）
 supersedes: null
 superseded_by: null
 related_documents:

@@ -4,10 +4,10 @@ decision_id: ADR-025
 status: Active
 date: 2026-11-26
 owners:
-  - 李彬
+  - 项目负责人
 reviewers:
   - 独立只读 Spec Review（docs/reviews/P018/design-review.md）
-  - 李彬
+  - 项目负责人
 supersedes: null
 superseded_by: null
 related_documents:

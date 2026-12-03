@@ -2,9 +2,9 @@
 title: 三端可信智能运营视觉系统迁移计划
 status: Archived
 version: 1.2.2
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - 曾旭辉
+  - 纵向业务负责人
 last_updated: 2026-11-19
 source_of_truth_for:
   - 现有 Vue 前端从 Legacy Zapier 主题迁移到可信智能运营设计系统的实施范围

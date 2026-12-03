@@ -81,7 +81,7 @@
 ## Git 交付与远端 CI（2026-10-18）
 
 - 合并前重新执行完整门禁：`npm run verify` 退出 0（Java 1066/1066、Web 51 文件 357/357、小程序 38 通过/4 项既有跳过、Python 130/130、36 个迁移应用至 V32、OpenAPI 与 Client 一致性通过）；`npm run verify:security` 退出 0（osv-scanner 790 包无新增漏洞、仅 ADR-017 限时例外；gitleaks 492 commits 无泄漏）；27.c Playwright E2E 7/7；`git diff --check` 无空白错误。
-- 功能提交 `23f20df`，PR [#70](https://github.com/LiBin-2580/property-agent/pull/70) 已合并至 main（merge `29f1955`，2026-10-18）。远端 CI 首轮统一验证失败 1 例（`KnowledgeDocumentImportIntegrationTest.expiredCredentialReclaimUsesANewObjectKey`，MinIO 对象 PUT `IOException` 后 `UncategorizedSQLException`，与 27.c 无关）；本地复跑该类 11/11 通过，重跑 CI 后统一验证 12m38s SUCCESS、安全扫描 23s SUCCESS。
+- 功能提交 `23f20df`，PR #70 已合并至 main（merge `29f1955`，2026-10-18）。远端 CI 首轮统一验证失败 1 例（`KnowledgeDocumentImportIntegrationTest.expiredCredentialReclaimUsesANewObjectKey`，MinIO 对象 PUT `IOException` 后 `UncategorizedSQLException`，与 27.c 无关）；本地复跑该类 11/11 通过，重跑 CI 后统一验证 12m38s SUCCESS、安全扫描 23s SUCCESS。
 - 27.c 子项关闭，B05 Phase 5 正式关闭；B05 Batch 未整体完成，Phase 6 的 27.d 未启动。
 
 ## 限制与未验证项

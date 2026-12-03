@@ -3,9 +3,9 @@ title: 完整项目文档驱动体系落地计划
 plan_id: P001
 status: Active
 version: 1.21.0
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - 曾旭辉
+  - 纵向业务负责人
 created_at: 2026-08-04
 last_updated: 2026-08-07
 scope:
@@ -373,7 +373,7 @@ Traceability Matrix 必须把每个 `FR` 映射到相关 `BR`、`PAGE/FLOW`、`E
 - [x] 2026-08-05：确认产品暂定名为“物业 Agent”，2026 年 9 月 5 日用于比赛交付，之后继续用于商务推广。
 - [x] 2026-08-05：确认 Web 产品、前后端分离、小米 `mimo-v2.5`；具体技术栈明确延后到 System Design 阶段决策。
 - [x] 2026-08-05：确认采用多租户逻辑底座并限制 V1 为单 Tenant 单小区，形成 `ADR-001`。
-- [x] 2026-08-05：确认李彬承担产品与技术总体责任，曾旭辉独立负责纵向业务功能、核心 Review 和回归验证。
+- [x] 2026-08-05：确认项目负责人承担产品与技术总体责任，纵向业务负责人独立负责纵向业务功能、核心 Review 和回归验证。
 - [x] 2026-08-05：确认采用 Feature Branch、禁止直推 `main`、代码 PR 需另一人 Review 的推荐 Git/PR 规则。
 - [ ] 创建完整目标目录；Git 初始化、治理目录和过程文档目录已经完成，产品代码目录将在技术栈确认后建立。
 - [x] 2026-08-04：创建 `AGENTS.md`、`docs/PLANS.md`、`docs/00-index.md` 和 `docs/CURRENT.md`。
@@ -388,10 +388,10 @@ Traceability Matrix 必须把每个 `FR` 映射到相关 `BR`、`PAGE/FLOW`、`E
 - [x] 2026-08-05：找到并读取 `temp/物业Agent产品Idea文档.md` 定稿 v2.0，将问题空间、核心闭环、产品边界和 L1/L2/L3 人机协作方向纳入 Project Context Draft。
 - [x] 2026-08-05：项目负责人确认 L1/L2/L3 Agent 风险分级，创建并激活 `ADR-002`，同步统一 `AGENTS.md`、`README.md` 和 Project Context 表述。
 - [x] 2026-08-06：确认直接用户、业务参与方式、痛点优先级、黄金场景、比赛成功结果和商业数字处理规则，将 Project Context v0.4.0 推进到 Review。
-- [x] 2026-08-06：Codex 受李彬委托代曾旭辉完成 Project Context 独立 Review，修正显式假设的使用边界，确认无 Blocking 并转为 Active v1.0.0。
+- [x] 2026-08-06：Codex 受项目负责人委托完成 Project Context 独立 Review，修正显式假设的使用边界，确认无 Blocking 并转为 Active v1.0.0。
 - [x] 2026-08-06：项目负责人接受业主入口、账单、报修、催缴、客服、权限、数据和容量八项推荐方案，创建 V1 PRD Draft v0.1.0。
 - [x] 2026-08-06：项目负责人确认 `BLK-PRD-001` 至 `BLK-PRD-008` 的推荐方案，完成需求与验收传播，V1 PRD 进入 Review v0.2.0。
-- [x] 2026-08-06：创建 GitHub 私有仓库 `LiBin-2580/property-agent`，配置 SSH `origin`，建立仓库级 `.gitignore`；`zxh123456-source` 已接受邀请并获得 `write` 权限。
+- [x] 2026-08-06：创建 GitHub 私有仓库 `旧仓库/property-agent`，配置 SSH `origin`，建立仓库级 `.gitignore`；`其他维护者` 已接受邀请并获得 `write` 权限。
 - [x] 2026-08-06：V1 PRD 独立 Review 完成；修正三处非争议一致性问题，项目负责人确认财务领域 L2 动作仅允许 `ROLE-003` 审批，关闭 `BLK-PRD-009`，PRD 转为 Active v1.0.0。
 - [x] 完成里程碑 2：产品定义。
 - [x] 2026-08-06：创建 Product Design 与 Domain Model，项目负责人确认工单终止、正式账单取消和 L2 审批生命周期规则；关闭三组对应 Blocking，完成交叉校准与独立 Review，两份文档转为 Active v1.0.0。
@@ -406,21 +406,21 @@ Traceability Matrix 必须把每个 `FR` 映射到相关 `BR`、`PAGE/FLOW`、`E
 - [x] 2026-08-06：项目负责人确认 PostgreSQL 18.x 与共享 Schema RLS 租户隔离，创建并激活 `ADR-009`；System Design 修订为 Draft v0.8.0，关闭 `BLK-SYS-003`。
 - [x] 2026-08-06：项目负责人确认 Outbox、幂等内部 HTTP 与 V1 不引入 RabbitMQ/Kafka，创建并激活 `ADR-010`；System Design 修订为 Draft v0.9.0，关闭 `BLK-SYS-009`。
 - [x] 2026-08-06：项目负责人确认比赛部署、文件限制、RPO/RTO 与服务端 Session 方案，创建并激活 `ADR-012`；关闭全部 System Design Blocking，完成交叉校准并进入 Review v0.12.0。
-- [x] 2026-08-06：opencode 受李彬委托代曾旭辉完成 System Design 独立 Review，未发现新增 Blocking，顺手修正技术栈表标注与架构图任务表归属表述，文档转为 Active v1.0.0；里程碑 4 剩余 OpenAPI 契约编写。
+- [x] 2026-08-06：opencode 受项目负责人委托完成 System Design 独立 Review，未发现新增 Blocking，顺手修正技术栈表标注与架构图任务表归属表述，文档转为 Active v1.0.0；里程碑 4 剩余 OpenAPI 契约编写。
 - [x] 2026-08-07：创建 `docs/06-api-contract.yaml` Draft v0.1.0：覆盖管理端、维修端、业主端、后台任务管理入口与内部 Agent 工具/Runtime 共 123 个路径、140 个操作；73 个 FR 全部显式引用，OpenAPI 3.1 规范校验通过；登记 `BLK-API-001` 至 `BLK-API-003` 与五项展示级假设。
 - [x] 2026-08-07：创建 `docs/07-ai-agent-spec.md` Draft v0.1.0：定义统一模型约束、工具执行管线与 L1/L2/L3 风险门禁、超时重试低置信度降级、客服/维修/财务追缴三个 Subgraph 规格、Orchestrator 顶层路由与 US-010 黄金场景流转、工具权限总表、固定 eval 清单与效果指标、成本时延基线、模型/Prompt/Schema 版本管理；提出内部服务认证方案（HMAC + 时间戳 + Nonce）与催缴函草稿承载方案（DAY_30 提醒记录 `DRAFT_LETTER`）以解决 `BLK-API-002` 与 `BLK-API-003`；契约同步补充 `DRAFT_LETTER` 枚举。
 - [x] 2026-08-07：项目负责人确认 `BLK-AGT-002` 至 `BLK-AGT-005` 四项方案：服务间认证 HMAC 方案（创建并激活 `ADR-013`）、催缴函草稿承载方案、效果指标与成本时延基线、`send-reminder` 双入口语义；契约升级 v0.2.0 冻结 `serviceAuth` 描述与催缴函审批载荷，关闭 `BLK-API-002/003`（登记 x-resolved）并通过 OpenAPI 校验；AI Agent Spec 升级 Review v0.2.0。
-- [x] 2026-08-07：opencode 受李彬委托代曾旭辉完成 AI Agent Spec 独立 Review，逐项校准 PRD、Domain Model、System Design、ADR-002/003/013 及 API Contract，未发现新增 Blocking；关闭 `BLK-AGT-001`，`docs/07-ai-agent-spec.md` 转为 Active v1.0.0；里程碑 5 完成。
-- [x] 2026-08-07：opencode 受李彬委托代曾旭辉完成 API Contract 独立 Review，逐项校准 Active PRD、Domain Model、System Design、Agent Spec、ADR-002/003/013，确认权限、状态机、幂等、serviceAuth 全部一致，展示级假设 API-ASM-001~005 已确认；关闭 `BLK-API-001`，`docs/06-api-contract.yaml` 转为 Active v1.0.0；里程碑 4 完成。
+- [x] 2026-08-07：opencode 受项目负责人委托完成 AI Agent Spec 独立 Review，逐项校准 PRD、Domain Model、System Design、ADR-002/003/013 及 API Contract，未发现新增 Blocking；关闭 `BLK-AGT-001`，`docs/07-ai-agent-spec.md` 转为 Active v1.0.0；里程碑 5 完成。
+- [x] 2026-08-07：opencode 受项目负责人委托完成 API Contract 独立 Review，逐项校准 Active PRD、Domain Model、System Design、Agent Spec、ADR-002/003/013，确认权限、状态机、幂等、serviceAuth 全部一致，展示级假设 API-ASM-001~005 已确认；关闭 `BLK-API-001`，`docs/06-api-contract.yaml` 转为 Active v1.0.0；里程碑 4 完成。
 - [x] 完成里程碑 4：系统与接口设计。
 - [x] 完成里程碑 5：Agent 规格。
 - [x] 2026-08-07：创建 `docs/08-quality-spec.md` Draft v0.1.0：DoD 三级（变更/功能/里程碑）、测试层级与 CI 门禁、九个状态机测试、权限与租户隔离测试、Migration 测试、Agent eval 门禁、异常降级测试、端到端与黄金场景、性能容量、人工验收流程、AC/NFR 到 TEST 映射与测试编号体系；登记 `BLK-QS-001` 至 `BLK-QS-003`（其中 QS-002/003 为实现门禁）。
 - [x] 2026-08-07：创建 `docs/traceability-matrix.md` Draft v0.1.0：73 个 `FR` 全部映射 `BR`、`PAGE/FLOW`、`ENTITY/STATE`、`API`、`AGENT`、`AC`、`TEST`，覆盖 10 个 `US` 与 14 个 `NFR`，全部“不适用”显式声明；登记 `BLK-TM-001` 至 `BLK-TM-003`。
-- [x] 2026-08-07：项目负责人确认 `BLK-TM-002`（三个无独立 AC 的 FR 采用人工验收与端到端抽查覆盖）；Claude Code 受李彬委托代曾旭辉完成 Quality Spec 与 Traceability Matrix 独立 Review，未发现新增 Blocking；关闭 `BLK-QS-001`、`BLK-TM-001`、`BLK-TM-003`，矩阵 87 行状态更新为 `Ready`，两份文档转为 Active v1.0.0。
+- [x] 2026-08-07：项目负责人确认 `BLK-TM-002`（三个无独立 AC 的 FR 采用人工验收与端到端抽查覆盖）；Claude Code 受项目负责人委托完成 Quality Spec 与 Traceability Matrix 独立 Review，未发现新增 Blocking；关闭 `BLK-QS-001`、`BLK-TM-001`、`BLK-TM-003`，矩阵 87 行状态更新为 `Ready`，两份文档转为 Active v1.0.0。
 - [x] 完成里程碑 6：质量体系与需求追踪。
 - [x] 2026-08-07：创建 `docs/09-delivery-plan.md` Draft v0.1.0（M1—M9 纵向业务增量拆分，含业务目标、前置依赖、范围、负责人、影响文件、API、Migration、交付物、自动检查、人工验收、回归范围与完成定义），登记 `BLK-DEL-001` 至 `BLK-DEL-003`。
-- [x] 2026-08-07：项目负责人确认里程碑拆分、按业务纵向链路分工（李彬：基础与账单+催缴链路及 Agent 底座；曾旭辉：客服+报修链路）与 4 周排期，关闭 `BLK-DEL-002`；Delivery Plan 推进到 Review v0.2.0。
-- [x] 2026-08-07：opencode 受李彬委托代曾旭辉完成 Delivery Plan 独立 Review：73 FR/35 AC/10 US 全覆盖、状态机归属正确、API tag 与 TEST 编号引用有效、无 Blocking；修正 7 处一致性级问题并同步修正 Quality Spec §19/§21 与 Traceability Matrix 两处源头编号（两份文档 bump v1.0.1）；关闭 `BLK-DEL-001`，`docs/09-delivery-plan.md` 转为 Active v1.0.0。
+- [x] 2026-08-07：项目负责人确认里程碑拆分、按业务纵向链路分工（项目负责人：基础与账单+催缴链路及 Agent 底座；纵向业务负责人：客服+报修链路）与 4 周排期，关闭 `BLK-DEL-002`；Delivery Plan 推进到 Review v0.2.0。
+- [x] 2026-08-07：opencode 受项目负责人委托完成 Delivery Plan 独立 Review：73 FR/35 AC/10 US 全覆盖、状态机归属正确、API tag 与 TEST 编号引用有效、无 Blocking；修正 7 处一致性级问题并同步修正 Quality Spec §19/§21 与 Traceability Matrix 两处源头编号（两份文档 bump v1.0.1）；关闭 `BLK-DEL-001`，`docs/09-delivery-plan.md` 转为 Active v1.0.0。
 - [x] 2026-08-07：完成编码就绪评审（里程碑 7 步骤 1—5）：全部稳定文档 Active 且 Review 记录完整、文档链接与编号唯一、追踪矩阵 87 行 `Ready`、页面/状态机/API/Agent 权限一致、无未关闭的阻塞级问题（仅剩实现门禁 `BLK-QS-002/003`、`BLK-DEL-003`）。
 - [x] 2026-08-07：创建首个实现 ExecPlan `P002-m1-engineering-foundation.md`（M1 工程底座，P002-M1-1 至 P002-M1-6），更新 `docs/CURRENT.md` 与 `docs/00-index.md`。
 - [x] 2026-08-07：Claude Code 独立 Review 里程碑 7 全部文档变更（Delivery Plan v1.0.0、Quality Spec/矩阵 v1.0.1、CURRENT v1.22.0、00-index v1.19.0、P001 v1.20.0、P002）：73 FR/35 AC/10 US 全覆盖、九个状态机归属正确、TEST 编号引用有效、v1.0.1 修正彻底、进度表述一致、元数据合规、无未传播变更；结论为通过，无 Blocking、无一致性级问题。
@@ -461,8 +461,8 @@ Traceability Matrix 必须把每个 `FR` 映射到相关 `BR`、`PAGE/FLOW`、`E
   影响：契约 Draft 已通过规范校验，但转 Active 前需项目负责人 Review 与 Agent Spec 交叉校准。
 - 发现：Delivery Plan 独立 Review 时发现 `TEST-AGENT-004`（承诺争议与催缴函草稿）被误引到报修链路（Quality Spec §19 AC-032、矩阵 FR-WO-006/US-004 行），而财务追缴里程碑漏引；同时 Quality Spec §21 契约测试索引遗漏 `TEST-CON-005`。
   影响：已同步修正 Quality Spec 与 Traceability Matrix（bump v1.0.1），Delivery Plan M5/M7 的 eval 引用一并纠正；后续任何文档引用 TEST 编号必须以 Quality Spec §21 为唯一来源复核。
-- 发现：交付计划负责人分工初稿建议按模块拆分，项目负责人反馈后改为按业务纵向链路分工（曾旭辉：客服+报修；李彬：基础+账单+催缴+Agent 底座），更符合 CONTRIBUTING.md 纵向模块原则。
-  影响：M3—M5 归属曾旭辉，M2/M6/M7 与 Agent 底座归属李彬；并行窗口（M6∥M3—M5）保持不变。
+- 发现：交付计划负责人分工初稿建议按模块拆分，项目负责人反馈后改为按业务纵向链路分工（纵向业务负责人：客服+报修；项目负责人：基础+账单+催缴+Agent 底座），更符合 CONTRIBUTING.md 纵向模块原则。
+  影响：M3—M5 归属纵向业务负责人，M2/M6/M7 与 Agent 底座归属项目负责人；并行窗口（M6∥M3—M5）保持不变。
 - 发现：Agent Spec 编写时确认催缴函草稿可承载于 CollectionTask 的 DAY_30 提醒记录（ReminderStatus 新增 `DRAFT_LETTER`），无需新增领域实体或公开端点；服务间认证采用 `X-Service-Id + X-Timestamp + X-Nonce + HMAC-SHA256` 推荐方案（±5 分钟窗口、Nonce 去重、双密钥轮换）。
   影响：契约已同步补充枚举并重新通过校验；两项方案均登记为 `BLK-AGT-002`、`BLK-AGT-003` 等待项目负责人确认，确认前不冻结。
 - 发现：2026-08-07 项目负责人确认 `BLK-AGT-002` 至 `BLK-AGT-005` 全部四项方案；HMAC 服务间认证形成 `ADR-013`，催缴函草稿承载与指标基线冻结进契约与 Agent Spec。
@@ -568,10 +568,10 @@ Traceability Matrix 必须把每个 `FR` 映射到相关 `BR`、`PAGE/FLOW`、`E
 - 2026-08-05：纳入 Idea 定稿 v2.0，形成 Project Context v0.2.0，并提出 L1/L2/L3 混合定位供项目负责人确认。
 - 2026-08-05：确认 L1/L2/L3 混合定位，形成 `ADR-002` 并传播到项目入口、Project Context、当前状态和计划。
 - 2026-08-06：完成 Project Context 关键确认和外部事实核验，将文档推进到 Review，等待共同复核。
-- 2026-08-06：Codex 受李彬委托代曾旭辉完成 Project Context 独立 Review，确认无 Blocking，将其激活为 v1.0.0，并进入完整 V1 PRD 编写阶段。
+- 2026-08-06：Codex 受项目负责人委托完成 Project Context 独立 Review，确认无 Blocking，将其激活为 v1.0.0，并进入完整 V1 PRD 编写阶段。
 - 2026-08-06：依据已确认的八项推荐方案创建 V1 PRD Draft v0.1.0，完成编号化主体内容并登记八项业务 Blocking。
 - 2026-08-06：确认并关闭 V1 PRD 八项业务 Blocking，将决策传播到具体需求、规则和验收，文档推进到 Review v0.2.0。
-- 2026-08-06：建立 GitHub 私有远程仓库和曾旭辉协作权限；完成首次提交前敏感文件扫描，并明确空仓库初始化后所有修改通过分支和 PR 协作。
+- 2026-08-06：建立 GitHub 私有远程仓库和纵向业务负责人协作权限；完成首次提交前敏感文件扫描，并明确空仓库初始化后所有修改通过分支和 PR 协作。
 - 2026-08-06：启动 V1 PRD 独立 Review，修正三处非争议一致性问题，登记财务领域 L2 审批角色冲突 `BLK-PRD-009`，同步更新计划与当前状态。
 - 2026-08-06：项目负责人确认财务领域 L2 动作仅允许 `ROLE-003` 审批；关闭 `BLK-PRD-009`，完成 PRD 独立 Review 与里程碑 2，进入产品设计和领域设计阶段。
 - 2026-08-06：创建 Product Design 与 Domain Model Draft v0.1.0，建立页面、流程、实体、状态机、权限不变量及入口映射，登记工单、账单和审批三组 Review Blocking。
@@ -588,16 +588,16 @@ Traceability Matrix 必须把每个 `FR` 映射到相关 `BR`、`PAGE/FLOW`、`E
 - 2026-08-06：项目负责人将数据访问方案由 JPA/Hibernate 调整为 MyBatis-Plus，创建 ADR-011 并替代 ADR-008；System Design 升级为 Draft v0.10.0，MyBatis-Plus 与 Spring Boot 4.1.x 的精确兼容组合继续纳入 `BLK-SYS-001` 验证。
 - 2026-08-06：项目负责人明确当前只确定系统架构；将精确 patch、锁文件、真实数据库测试与 MiMo 联调从架构 Blocking 下沉为实现门禁，关闭 `BLK-SYS-001`、`BLK-SYS-007`，System Design 升级为 Draft v0.11.0。
 - 2026-08-06：项目负责人确认其余四项 System Design 推荐方案；创建 ADR-012，关闭 `BLK-SYS-004`、`BLK-SYS-005`、`BLK-SYS-006`、`BLK-SYS-008`，完成交叉校准并将 System Design 推进到 Review v0.12.0。
-- 2026-08-06：opencode 受李彬委托代曾旭辉完成 System Design 独立 Review，确认无新增 Blocking 并转为 Active v1.0.0，里程碑 4 进入 OpenAPI 契约编写。
+- 2026-08-06：opencode 受项目负责人委托完成 System Design 独立 Review，确认无新增 Blocking 并转为 Active v1.0.0，里程碑 4 进入 OpenAPI 契约编写。
 - 2026-08-07：创建 OpenAPI 契约 Draft v0.1.0（123 路径、140 操作、73 个 FR 全部显式引用、规范校验通过），登记 BLK-API-001 至 BLK-API-003 与五项展示级假设，等待项目负责人 Review。
 - 2026-08-07：创建 AI Agent Spec Draft v0.1.0，建立统一运行时策略、三个 Subgraph 规格、工具权限总表、固定 eval 与版本管理；提出内部服务认证与催缴函草稿承载方案解决 BLK-API-002/003（待项目负责人确认），契约补充 DRAFT_LETTER 枚举，登记 BLK-AGT-001 至 BLK-AGT-005。
 - 2026-08-07：项目负责人确认 BLK-AGT-002 至 BLK-AGT-005 四项方案；创建并激活 ADR-013；契约升级 v0.2.0 冻结 serviceAuth HMAC 方案与催缴函审批载荷，关闭 BLK-API-002/003 并登记 x-resolved，OpenAPI 校验通过；AI Agent Spec 升级 Review v0.2.0。
-- 2026-08-07：opencode 受李彬委托代曾旭辉完成 AI Agent Spec 独立 Review，逐项校准 PRD、Domain Model、System Design、ADR-002/003/013 及 API Contract，未发现新增 Blocking；关闭 BLK-AGT-001，docs/07-ai-agent-spec.md 转为 Active v1.0.0；里程碑 5 完成。
-- 2026-08-07：opencode 受李彬委托代曾旭辉完成 API Contract 独立 Review，逐项校准 Active PRD、Domain Model、System Design、Agent Spec、ADR-002/003/013，确认权限、状态机、幂等、serviceAuth 全部一致，展示级假设 API-ASM-001~005 已确认；关闭 BLK-API-001，docs/06-api-contract.yaml 转为 Active v1.0.0；里程碑 4 完成。
+- 2026-08-07：opencode 受项目负责人委托完成 AI Agent Spec 独立 Review，逐项校准 PRD、Domain Model、System Design、ADR-002/003/013 及 API Contract，未发现新增 Blocking；关闭 BLK-AGT-001，docs/07-ai-agent-spec.md 转为 Active v1.0.0；里程碑 5 完成。
+- 2026-08-07：opencode 受项目负责人委托完成 API Contract 独立 Review，逐项校准 Active PRD、Domain Model、System Design、Agent Spec、ADR-002/003/013，确认权限、状态机、幂等、serviceAuth 全部一致，展示级假设 API-ASM-001~005 已确认；关闭 BLK-API-001，docs/06-api-contract.yaml 转为 Active v1.0.0；里程碑 4 完成。
 - 2026-08-07：创建 Quality Spec Draft v0.1.0（DoD、测试层级、门禁、AC/NFR 到 TEST 映射、人工验收与 TEST 编号体系，登记 BLK-QS-001~003）与 Traceability Matrix Draft v0.1.0（73 个 FR 双向追踪，登记 BLK-TM-001~003），进入里程碑 6 Review 阶段。
-- 2026-08-07：项目负责人确认 BLK-TM-002（人工验收覆盖）；Claude Code 受李彬委托代曾旭辉完成独立 Review，未发现新增 Blocking；关闭 BLK-QS-001、BLK-TM-001、BLK-TM-003，Quality Spec 与 Traceability Matrix 转为 Active v1.0.0，里程碑 6 完成。
+- 2026-08-07：项目负责人确认 BLK-TM-002（人工验收覆盖）；Claude Code 受项目负责人委托完成独立 Review，未发现新增 Blocking；关闭 BLK-QS-001、BLK-TM-001、BLK-TM-003，Quality Spec 与 Traceability Matrix 转为 Active v1.0.0，里程碑 6 完成。
 - 2026-08-07：创建 Delivery Plan Draft v0.1.0（M1—M9 纵向业务增量拆分），登记 BLK-DEL-001 至 BLK-DEL-003。
 - 2026-08-07：项目负责人确认里程碑拆分、按业务纵向链路分工与 4 周排期，关闭 BLK-DEL-002，Delivery Plan 推进到 Review v0.2.0。
-- 2026-08-07：opencode 受李彬委托代曾旭辉完成 Delivery Plan 独立 Review，无 Blocking；修正 7 处一致性级问题，同步修正 Quality Spec/矩阵源头编号（v1.0.1），关闭 BLK-DEL-001，Delivery Plan 转为 Active v1.0.0。
+- 2026-08-07：opencode 受项目负责人委托完成 Delivery Plan 独立 Review，无 Blocking；修正 7 处一致性级问题，同步修正 Quality Spec/矩阵源头编号（v1.0.1），关闭 BLK-DEL-001，Delivery Plan 转为 Active v1.0.0。
 - 2026-08-07：完成编码就绪评审与 P002（M1 工程底座）ExecPlan 创建，里程碑 7 完成，进入 M1 实施阶段。
 - 2026-08-07：Claude Code 独立 Review 里程碑 7 全部文档变更，结论通过（无 Blocking、无一致性级问题），确认项目具备进入 M1 实施条件。

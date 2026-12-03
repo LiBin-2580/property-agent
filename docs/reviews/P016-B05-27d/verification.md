@@ -67,7 +67,7 @@
 
 ## Review、运行依赖与验收边界
 
-[独立设计Review](design-review.md)及Coding Readiness已通过；[独立实现Review](implementation-review.md)首次发现旧余额正文Major和迟到GET Minor，均已修复，差量PASS。接手轮重新执行独立差量Review，发现并关闭跨任务 businessKey 节点复用 Major（M-01）及其 D30 执行器延伸，处置/记录若干 Minor；修复后独立复审确认 Blocking 0、Major 0，可进入负责人人工验收。审查是独立Agent技术证据，未冒充负责人或曾旭辉签字。
+[独立设计Review](design-review.md)及Coding Readiness已通过；[独立实现Review](implementation-review.md)首次发现旧余额正文Major和迟到GET Minor，均已修复，差量PASS。接手轮重新执行独立差量Review，发现并关闭跨任务 businessKey 节点复用 Major（M-01）及其 D30 执行器延伸，处置/记录若干 Minor；修复后独立复审确认 Blocking 0、Major 0，可进入负责人人工验收。审查是独立Agent技术证据，未冒充负责人或纵向业务负责人签字。
 
 无需新增生产依赖、模型调用或渠道凭据；需要既有PostgreSQL/应用角色、V33迁移、后台Worker及匹配房屋的业主对话。本轮数据库写入发生于一次性Testcontainers，不向共享演示库插入样本，不停止既有用户服务。Testcontainers按既有机制清理；本地临时日志/安全工具保留供复核。
 

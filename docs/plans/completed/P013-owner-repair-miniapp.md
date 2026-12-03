@@ -2,9 +2,9 @@
 title: 业主端与维修端微信小程序实施计划（P013）
 status: Archived
 version: 1.10.20
-owner: 曾旭辉
+owner: 纵向业务负责人
 reviewers:
-  - 李彬
+  - 项目负责人
 last_updated: 2026-11-19
 source_of_truth_for:
   - 业主端与维修端小程序实施顺序
@@ -95,7 +95,7 @@ PR #51 已合并；ADR-017 当前批准范围、升级路径和例外期限以�
 | 业主评价 | 现有满意/不满意 + 文本反馈 | 不新增星级和标签 |
 | AI 紧急度分数和智能建议 | 无 | 明确延期，不伪造后端能力 |
 | 角色切换 | 无 | 维持业主/内部账号边界，不实现 |
-| 视频后半段管理后台 | 现有 admin Web | 李彬后续处理，P012 不修改 |
+| 视频后半段管理后台 | 现有 admin Web | 项目负责人后续处理，P012 不修改 |
 
 视觉基线：浅灰背景、蓝色渐变品牌区、白色圆角卡片、状态色标签、24px 左右页面边距、单列信息流、底部导航、全宽主按钮、图片上传网格和纵向时间线。精确 token 在 Product Design/Design System 更新时冻结。
 
@@ -144,7 +144,7 @@ apps/miniapp/
 
 ### P012-0 文档与技术决策冻结
 
-1. 李彬 Review `F001`、`ADR-016` 和本计划。
+1. 项目负责人 Review `F001`、`ADR-016` 和本计划。
 2. 确认 uni-app + Vue 3 + TypeScript、本地账号登录和首期范围。
 3. 把 Project Context、PRD、Product Design、System Design、Quality Spec、Delivery Plan 和 Traceability Matrix 的冲突传播完毕。
 4. ADR/Feature/ExecPlan 转 Active，完成编码就绪复核。
@@ -285,7 +285,7 @@ apps/miniapp/
 
 #### 2026-10-22 PR #73 远端 CI 随访（最小补丁与验证）
 
-用户随后授权推送五笔提交并创建草稿 [PR #73](https://github.com/LiBin-2580/property-agent/pull/73)，再自主处理 CI/Review、必要修复与本轮自检，允许提交推送更新 PR，无需重复确认。该新授权替代此前本任务仅本地提交的限制；仍不合并、不处理 M5 冲突、不扩大或续期 ADR-017，正式录屏继续延期。
+用户随后授权推送五笔提交并创建草稿 PR #73，再自主处理 CI/Review、必要修复与本轮自检，允许提交推送更新 PR，无需重复确认。该新授权替代此前本任务仅本地提交的限制；仍不合并、不处理 M5 冲突、不扩大或续期 ADR-017，正式录屏继续延期。
 
 原远端 head `b872c085` 的安全 Job `119460775888` 中门禁 6/6、三清单递归提取均成功，但新增命中 `@vitest/mocker 4.1.11` 的 [GHSA-qxg6-89mg-rqv8](https://github.com/vitest-dev/vitest/security/advisories/GHSA-qxg6-89mg-rqv8) 与 [GHSA-xp26-3454-mjgp](https://github.com/vitest-dev/vitest/security/advisories/GHSA-xp26-3454-mjgp)，均为 Medium；官方 4.x 修复版为 4.1.12。此轮为真实依赖漏洞，不是提取失败或仅测试负向输出。原统一验证 Job `119460776423` 随后失败：Java 1142 项 / 0 failures / 1 error，唯一错误为 MinIO 官方镜像拉取 404；并非 SDK 断言失败，Python 阶段尚未执行。原失败记录保留，不能写成原 CI 已通过。
 
@@ -293,7 +293,7 @@ Vitest 补丁仅改 Web/小程序两个 pin 和根锁中 Vitest 与七个精确�
 
 MinIO 镜像问题归类为外部测试基础设施失效：官方 Quay 同版本无 manifest、历史官方二进制入口 410，第三方镜像身份未获证实，均不据此改用未知镜像或跳过测试。CI 和 [本地共享脚本](../../../scripts/build-minio-test-image.sh) 改从已验证签名 tag 对应的官方源码 commit `07c3a429bfed433e49018cb0f78a52145d4bedeb` 构建测试专用镜像。源码归档 SHA-256 固定 `8819e3e7817e46b7b3798f8f200ead208562e571563c2e040352378031abe9f2`，Go 固定 1.24.2，沿用模块校验并禁止自动改 toolchain/module；不覆盖原官方缓存镜像、不替换生产部署。真实脚本已构建 linux/amd64 scratch 镜像；Linux JDK 17.0.18 / Maven 3.9.9 的 `mvn -o -B -ntp -Dtest=MinioSdkIntegrationTest,MinioXmlSecurityTest test` exit 0，2/2、0 failures/errors/skipped（26.107s），覆盖真实对象创建/上传/读取/元数据/列表/删除及 XML 安全回归。SDK 测试仅换镜像引用，原断言不变；本地准备操作见 README。
 
-合成安全回归限定临时文件与 loopback 随机端口，不占用 15173/15174、不读取真实秘密。旧版 mock URL 执行 canary 的断言 exit 1，新版同一用例 exit 0，URL 保持为数据、canary 未执行；反斜杠泄露在本项目 Windows + Vite 7.3.7 组合下未复现，不伪写双漏洞行为均有红灯。独立差量技术 Review Blocking/Major/Minor=0，不能替代项目成员审批；Jev 未配置，未称其批准。新日志、XML、归档哈希和 Review 沿用 `temp/P013-recursive-security-20261021/pr73-vitest-followup-20261022/`，不加入提交。此前 1142 项本地完整回归是原镜像/输入基线；当前镜像定向已通过，最新 head 的完整统一 CI、递归复扫和成员 Review 以 [PR #73](https://github.com/LiBin-2580/property-agent/pull/73) 最新检查为准，跟进结果及自检写入原本地报告和 PR，不将旧 head 的结果套用到新 head。
+合成安全回归限定临时文件与 loopback 随机端口，不占用 15173/15174、不读取真实秘密。旧版 mock URL 执行 canary 的断言 exit 1，新版同一用例 exit 0，URL 保持为数据、canary 未执行；反斜杠泄露在本项目 Windows + Vite 7.3.7 组合下未复现，不伪写双漏洞行为均有红灯。独立差量技术 Review Blocking/Major/Minor=0，不能替代项目成员审批；Jev 未配置，未称其批准。新日志、XML、归档哈希和 Review 沿用 `temp/P013-recursive-security-20261021/pr73-vitest-followup-20261022/`，不加入提交。此前 1142 项本地完整回归是原镜像/输入基线；当前镜像定向已通过，最新 head 的完整统一 CI、递归复扫和成员 Review 以 PR #73 最新检查为准，跟进结果及自检写入原本地报告和 PR，不将旧 head 的结果套用到新 head。
 
 ### 2026-10-21 授权安全补丁
 
@@ -308,7 +308,7 @@ MinIO 镜像问题归类为外部测试基础设施失效：官方 Quay 同版�
 
 ### 2026-10-21 接手与安全复核（补丁前基线）
 
-- GitHub REST 与本地提交祖先检查确认 [PR #51](https://github.com/LiBin-2580/property-agent/pull/51) 已于 2026-10-04 11:28:21（Asia/Shanghai）合入 main，merge `1c94432a7b6aca8466a8dc1e6b39f5ee83f97edc`；其 head `b860c3d` 的[统一验证与安全扫描](https://github.com/LiBin-2580/property-agent/actions/runs/37129450196) 均为 `completed/success`。原 Review 补证与 ADR 激活已完成，无需重新等待。
+- GitHub REST 与本地提交祖先检查确认 PR #51 已于 2026-10-04 11:28:21（Asia/Shanghai）合入 main，merge `1c94432a7b6aca8466a8dc1e6b39f5ee83f97edc`；其 head `b860c3d` 的统一验证与安全扫描 均为 `completed/success`。原 Review 补证与 ADR 激活已完成，无需重新等待。
 - 最新 main 已包含 PR #53 的安全修复和 ADR-017 Active v1.1.2；本轮仅补复核事实，不改变既有批准范围。五项例外的实时升级约束与新增未接受问题见 [ADR-017 升级复核](../../decisions/ADR-017-dcloud-build-security-exceptions.md#2026-10-21-升级复核)。到期日仍为 2026-10-31，不自动续期。
 - 当前锁文件全新安装首次因 registry `ECONNRESET` 失败；用 `npm ci --no-audit --no-fund --prefer-offline --fetch-retries=2 --fetch-timeout=30000` 重试成功（807 个包）。`test:miniapp` 为 38 passed / 4 skipped（真实凭据集成），`typecheck:miniapp` 与 `build:miniapp` 均 exit 0；未执行微信人工录屏，也未提供真实凭据运行被跳过的集成用例。
 - `npm audit --json --package-lock-only` exit 1（23 high、5 moderate，含传递依赖聚合，不能解读为 28 个独立漏洞），发现既有例外以外的补丁候选；`npm run verify:security` 因本机缺少锁定版 OSV-Scanner/gitleaks 而 exit 1，尚未进入扫描。没有新增漏洞接受或安全门禁通过结论。
@@ -317,21 +317,21 @@ MinIO 镜像问题归类为外部测试基础设施失效：官方 Quay 同版�
 
 ### 2026-10-03 最终审批登记
 
-2026-10-03 20:39 CST，李彬在 [PR #50 评论](https://github.com/LiBin-2580/property-agent/pull/50#issuecomment-5969251546) 明确确认“review通过，同意合并”；覆盖 head `cebbedf`（含 ADR-017 v1.1.0），PR 已由李彬合入 main（`1d85043`）。两个 CI check 均成功，见 [CI run 37107176423](https://github.com/LiBin-2580/property-agent/actions/runs/37107176423)。
+2026-10-03 20:39 CST，项目负责人在 PR #50 评论 明确确认“review通过，同意合并”；覆盖 head `cebbedf`（含 ADR-017 v1.1.0），PR 已由项目负责人合入 main（`1d85043`）。两个 CI check 均成功，见 CI run 37107176423。
 当时 ADR-017 登记为 Active v1.1.1；后续安全修订见 ADR 当前版本。正式微信录屏继续延期，P012-6b/P013 未关闭。
 
 ### 2026-10-03 braces 新安全公告
 
 - PR #50 的 `npm run verify` 成功，`verify:security` 在 OSV 阶段因 `braces@3.0.3 / GHSA-vfj7-8cjw-p6xm` 失败；公告 CVSS 8.7，当前无修复版本。该依赖由 DCloud CLI 的 chokidar/fast-glob 构建链传递引入，不是本 PR 文档变更新增。
 - 提议在 `osv-scanner.toml` 使用 `IgnoredVulns` 仅接受确切 GHSA ID 至 2026-10-31，不对 `braces` 的未来其他漏洞整体放行；正式发布前必须清零。处置证据见 [braces 安全 Review 记录](../../../evidence/P013-braces-security-review-20261003.md)。
-- 该风险未包含在 PR #49 对 ADR-017 v1.0.0 的批准范围内，因此 ADR-017 v1.1.0 重新进入 `Review`。李彬确认且远端安全门禁成功前，PR #50 不合并，P013 继续保持 `Active`。
+- 该风险未包含在 PR #49 对 ADR-017 v1.0.0 的批准范围内，因此 ADR-017 v1.1.0 重新进入 `Review`。项目负责人确认且远端安全门禁成功前，PR #50 不合并，P013 继续保持 `Active`。
 - 第二次远端扫描确认 braces 确切 GHSA 例外生效，OSV 输出 `No issues found`；随后 gitleaks 报告 1 条未定位命中。为避免盲目加 allowlist，安全命令保留 `--redact` 并增加 `--verbose`，下一轮仅输出脱敏后的规则、文件和提交定位；查明前门禁继续阻塞。
 - 第三次远端扫描将 gitleaks 命中定位为其他分支 P016 集成测试中的固定 `Idempotency-Key`；脱敏核对确认不是凭据。使用提交 + 文件 + 规则 + 行号的精确 fingerprint 排除该历史误报，不修改 P016、不放宽整个文件或规则；等待下一轮 CI 验证。
 
 ### 2026-10-03 Review 与 ADR-017 收口
 
-- PR #49 head `751b65b` 的 `npm run verify` 与 `verify:security` 均为 `completed/success`；PR 于 2026-10-02 由李彬合入 `main`，merge commit `8358a092f67f6906504b350810197e5e8b5049db`。
-- 2026-10-03，李彬在 PR #49 Conversation 明确评论“Review 通过，同意 ADR-017 转为 Active”。该普通评论作为可定位成员审批证据登记，不伪写为 GitHub formal `APPROVED` review；Review 补证完成，ADR-017 转为 `Active`。
+- PR #49 head `751b65b` 的 `npm run verify` 与 `verify:security` 均为 `completed/success`；PR 于 2026-10-02 由项目负责人合入 `main`，merge commit `8358a092f67f6906504b350810197e5e8b5049db`。
+- 2026-10-03，项目负责人在 PR #49 Conversation 明确评论“Review 通过，同意 ADR-017 转为 Active”。该普通评论作为可定位成员审批证据登记，不伪写为 GitHub formal `APPROVED` review；Review 补证完成，ADR-017 转为 `Active`。
 - 正式微信录屏仍按用户决定延期，七段 MP4 与文件名、路径、时长、日期、对应提交和证据索引均未提供；P012-6b 保持未完成，P013 保持 `Active`。
 
 ### 2026-10-01 录屏延期决定
@@ -344,13 +344,13 @@ MinIO 镜像问题归类为外部测试基础设施失效：官方 Quay 同版�
 
 - P012-6a、P012-6c1、P012-6c2a、P012-6c2b 已完成；PR #43 已由 `bccdce5` 合入 `main`，远端 `npm run verify` 与 `verify:security` check 均成功。
 - P012-6b 仍未完成：在已检查的仓库、登记 worktree 和相关本地工作区未找到正式微信 MP4，尚未收到可登记的视频；不能据此断言其他成员未录制。
-- GitHub REST API 对 PR #43 的 formal reviews 查询返回 0 条 review、0 条 `APPROVED`、0 个 requested reviewer。计划与后续交接中“李彬 Review 通过”的项目记录保留，但当前缺少可独立复核的审批记录，需维护者确认。
+- GitHub REST API 对 PR #43 的 formal reviews 查询返回 0 条 review、0 条 `APPROVED`、0 个 requested reviewer。计划与后续交接中“项目负责人 Review 通过”的项目记录保留，但当前缺少可独立复核的审批记录，需维护者确认。
 - 微信开发者工具已安装，但本次接手没有可用的桌面点击/录屏工具通道；自动化端口也未形成可复验的平台 UI 证据。这是能力限制，不是已收到的权限拒绝。不得用 Web 回退、静态截图或伪造数据替代。
-- 当前结论：PR #50 已由李彬 Review 并合入，两个 CI 成功，ADR-017 已激活。七段正式微信 MP4 及元数据/索引仍缺失，P012-6b 未完成，P013 保持 Active。恢复录屏后通过适用最终门禁再评估归档；全部漏洞例外仍按到期日/正式发布门禁清理。
+- 当前结论：PR #50 已由项目负责人 Review 并合入，两个 CI 成功，ADR-017 已激活。七段正式微信 MP4 及元数据/索引仍缺失，P012-6b 未完成，P013 保持 Active。恢复录屏后通过适用最终门禁再评估归档；全部漏洞例外仍按到期日/正式发布门禁清理。
 
 ### 2026-09-21 收工 / 下一次接续
 
-今天的代码、自动/人工验收和截图作为已保存基线保留；等待李彬今晚提供前端修改计划，用户倾向 2026-09-22 核对后再实施。当前不继续改功能，正式录屏暂缓，PR #43 保持 Draft 且不合并。新计划内容尚未收到，不提前扩大范围；原"今日交接"记录（runbooks/P012-handoff-20260921.md）已于 2026-11-19 删除，需要时从 Git 历史找回。录屏手册暂作参考，待前端稳定后再由李彬录制。
+今天的代码、自动/人工验收和截图作为已保存基线保留；等待项目负责人今晚提供前端修改计划，用户倾向 2026-09-22 核对后再实施。当前不继续改功能，正式录屏暂缓，PR #43 保持 Draft 且不合并。新计划内容尚未收到，不提前扩大范围；原"今日交接"记录（runbooks/P012-handoff-20260921.md）已于 2026-11-19 删除，需要时从 Git 历史找回。录屏手册暂作参考，待前端稳定后再由项目负责人录制。
 
 ### 2026-09-21 P012-6 交付检查执行范围
 
@@ -358,7 +358,7 @@ MinIO 镜像问题归类为外部测试基础设施失效：官方 Quay 同版�
 - 先复现 Nginx 大图上传限制；若合法 10 MiB 图片被代理拦截，按 System Design §11 限制对齐原则，仅调整 API 入口请求体上限，保留 Java 的单文件/数量/权限校验。使用新建独立样本，验证合法上传、超限与无副作用。
 - 检查原移动 Web 的 Chrome/Edge 375/390 宽度登录、只读列表/详情和退出，不模拟 API 成功；本机内置浏览器初始化报 `Importing module node:process is not allowed`，改用仓库 Playwright 真实浏览器验收，不访问内置浏览器调试通道。
 - 更新已过时的小程序 README、录屏步骤与证据索引；正式微信录屏不得用 Web 回退录屏或静态截图合成代替。
-- 复用未变生产代码已通过的最终门禁；新增配置/测试先跑直接关联的验证，发现跨模块影响再扩大。不把同一代理自查写成另一成员独立 Review；PR 的核心变更审批由李彬完成，未经审批不合并。
+- 复用未变生产代码已通过的最终门禁；新增配置/测试先跑直接关联的验证，发现跨模块影响再扩大。不把同一代理自查写成另一成员独立 Review；PR 的核心变更审批由项目负责人完成，未经审批不合并。
 
 ### 2026-09-21 拒单/冲突与最终 Review 范围
 
@@ -389,21 +389,21 @@ MinIO 镜像问题归类为外部测试基础设施失效：官方 Quay 同版�
 - [x] P012-5b2b-2：2026-09-21 微信用户正常拒单后返回列表；后台核对工单待派单/版本 3、原因保留、分配解除，原维修账号全部列表无此工单且详情返回 404。人工截图与 API 证据已归档；不是自动化工具通过声明。
 - [x] 2026-09-21：P012-5 自 Review 修复表单过期、重复提交、附件重试、列表竞态和上传并发容量问题；最终 Java 740/740、小程序 39 项 + 独立真实写入抽查 1 项、Web 和契约检查通过。
 - [x] P012-6a：复用当前生产代码最终回归；修复 Nginx 默认体积限制并通过真实代理上传/超限/CSRF/数量边界测试，Chrome/Edge 375/390 回退 8/8 通过，README 与录屏手册已更新。
-- [ ] P012-6b：李彬录制正式微信主链路，补 MP4/时长/日期/提交与脱敏索引（2026-09-21 用户确认由李彬负责）。
-- [x] P012-6c1：提交 `d05d237` 已推送至 `feat/owner-repair-miniapp`，创建 [草稿 PR #43](https://github.com/LiBin-2580/property-agent/pull/43)，未合并 main。
+- [ ] P012-6b：项目负责人录制正式微信主链路，补 MP4/时长/日期/提交与脱敏索引（2026-09-21 用户确认由项目负责人负责）。
+- [x] P012-6c1：提交 `d05d237` 已推送至 `feat/owner-repair-miniapp`，创建 草稿 PR #43，未合并 main。
 - [x] P012-6c2a（2026-09-22 当时状态）：验证 Vitest 4.1.11 的类型、36 项普通测试和 mp-weixin 构建；后发现 Vitest 4.1.11 与 vite-plugin-uni 组合在 npm 全新解析（npm 11.9/11.19 均复现）下会丢失 express/cac 依赖链，为保证当时 CI 从零可复现，回退 Vitest 3.2.7 并为 mocker 漏洞补充限时 OSV 豁免；2026-10-01 的重新验证与最终升级见 P012-6c2c1。
 - [x] P012-6c2c（2026-09-22 当时状态）：根 `package.json` overrides 将可修复的 10 组高危传递依赖提升到修复版本（`@babel/core`、`@intlify/*`、`adm-zip`、`ws`、`express`、`jpeg-js`、`path-to-regexp`、`postcss`、`postcss-selector-parser`、`body-parser` 链），`npm audit` 13 high → 1 high；当时 OSV 豁免清单仅保留 Vite 5.2.8、esbuild、phin、Vitest 3.2.7，后续 Vitest 两项已由 P012-6c2c1 退出。
-- [x] P012-6c2b：项目记录李彬 Review ADR-017/PR #43 通过，远端 CI（verify + verify:security）全绿；PR #43 于 2026-09-22 合入 main（merge commit `bccdce5`）。2026-09-27 GitHub formal reviews 查询未找到 review/approval 记录，审批证据待维护者确认。
-- [x] P012-6c2b-review-evidence（2026-10-03）：李彬在 PR #49 Conversation 对 head `751b65b` 明确给出“Review 通过”的结论；评审人、日期、覆盖提交、范围、结论和来源已登记至 [Review 补证记录](../../../evidence/P012-6c2b-review-evidence-20260927.md)。该证据为普通 PR 评论，不伪写为 GitHub formal `APPROVED` review。
+- [x] P012-6c2b：项目记录项目负责人 Review ADR-017/PR #43 通过，远端 CI（verify + verify:security）全绿；PR #43 于 2026-09-22 合入 main（merge commit `bccdce5`）。2026-09-27 GitHub formal reviews 查询未找到 review/approval 记录，审批证据待维护者确认。
+- [x] P012-6c2b-review-evidence（2026-10-03）：项目负责人在 PR #49 Conversation 对 head `751b65b` 明确给出“Review 通过”的结论；评审人、日期、覆盖提交、范围、结论和来源已登记至 [Review 补证记录](../../../evidence/P012-6c2b-review-evidence-20260927.md)。该证据为普通 PR 评论，不伪写为 GitHub formal `APPROVED` review。
 - [x] P012-6c2c1-vitest-exit（2026-10-01）：独立空依赖 worktree 中将 miniapp Vitest 升级到 4.1.11，`npm ci`、小程序三项门禁和完整 `npm run verify` 通过，移除 Vitest/@vitest/mocker 两条 OSV 例外；证据见 `evidence/P012-6c2c-vitest-security-exit-20261001.md`。
-- [x] P012-6c2c-security-review（2026-10-03）：李彬在 PR #49 Conversation 同意 ADR-017 转为 `Active`，本地演示风险边界完成 Review。Vite 5.2.8、esbuild 0.20.2、phin 2.9.3 三条剩余例外仍必须在 2026-10-31 或任何正式发布前清空；若上游仍无兼容版本，必须由新的 Active 决策明确接续处置，不能静默续期。
-- [x] P012-6c2c2-braces-review（2026-10-03）：李彬确认 PR #50 并合入，head `cebbedf` 两个 CI 成功，ADR-017 已激活；审批和门禁来源见 [安全处置证据](../../../evidence/P013-braces-security-review-20261003.md)。
+- [x] P012-6c2c-security-review（2026-10-03）：项目负责人在 PR #49 Conversation 同意 ADR-017 转为 `Active`，本地演示风险边界完成 Review。Vite 5.2.8、esbuild 0.20.2、phin 2.9.3 三条剩余例外仍必须在 2026-10-31 或任何正式发布前清空；若上游仍无兼容版本，必须由新的 Active 决策明确接续处置，不能静默续期。
+- [x] P012-6c2c2-braces-review（2026-10-03）：项目负责人确认 PR #50 并合入，head `cebbedf` 两个 CI 成功，ADR-017 已激活；审批和门禁来源见 [安全处置证据](../../../evidence/P013-braces-security-review-20261003.md)。
 
 ## 13 发现与意外
 
 - Active 上游文档明确把小程序列为 V1 范围外，不能直接把聊天需求当作已经生效的稳定需求。
 - 现有浏览器 HTTP 层直接读取 `document.cookie`；小程序必须提供 transport/Cookie/CSRF 适配，不能直接复制页面请求代码。
-- 视频后半段主要是管理后台，与李彬“管理端后续再加”的分工一致，不能纳入曾旭辉的小程序首期。
+- 视频后半段主要是管理后台，与项目负责人“管理端后续再加”的分工一致，不能纳入纵向业务负责人的小程序首期。
 - 参考视频的若干功能在当前项目没有服务端事实；首期只迁移已有能力。
 - 2026-10-01 的历史复核确认 DCloud 当时仍锁定旧 Vite/esbuild/Jimp，Vitest 4.1.11 全新安装成功并退出两条例外；当时剩余三项包级例外。随后新增的精确 GHSA 例外及 2026-10-21 升级复核统一维护在 ADR-017，不能把“三项”历史快照当作当前清单。
 - 微信开发者工具 Stable v2.01.2510280 能导入构建产物，但当前机器 CLI automation/service port 启动超时；真实 Java API 同语义 transport 集成测试 2/2 已通过，平台 UI 仍需人工点击完成最终认证证据。
@@ -472,18 +472,18 @@ P012-5 人工 UAT 已通过并收口：维修首页最近任务直达详情，�
 - 2026-09-21：v1.7.6 用户开启服务端口后确认 CLI/自动化连接成功；记录游客模式下元素/导航/截图接口失败及独立验收样本，平台抽查仍 Pending，未修改 AppID 或扩大生产代码范围。
 - 2026-09-21：v1.7.7 用户实际点击的版本冲突抽查通过，归档 409/提示/刷新截图并只读核对无错误拒单副作用；剩余正常拒单人工复验。
 - 2026-09-21：v1.8.0 正常拒单、返回列表、原因留存与原维修人员权限撤销通过人工截图和真实 API 核对，P012-5 收口；保留 P012-6 交付检查、独立 Review、录屏及 PR。
-- 2026-09-21：v1.9.0 P012-6 代理上传修复与 Chrome/Edge 回退 8/8 通过，运行/录屏手册和交付证据就绪；用户指定李彬录屏，正式录像与成员审批/PR/CI 继续 Pending，安全依赖风险未隐藏。
-- 2026-09-21：v1.9.1 完成提交推送及草稿 PR #43；录屏交接已明确给李彬，正式录屏/独立审批/CI 仍待收口。
-- 2026-09-21：v1.9.2 用户调整安排：等待李彬前端计划，原则上明天再改，暂缓录屏；保存今日基线并补可恢复交接，未改功能代码。
+- 2026-09-21：v1.9.0 P012-6 代理上传修复与 Chrome/Edge 回退 8/8 通过，运行/录屏手册和交付证据就绪；用户指定项目负责人录屏，正式录像与成员审批/PR/CI 继续 Pending，安全依赖风险未隐藏。
+- 2026-09-21：v1.9.1 完成提交推送及草稿 PR #43；录屏交接已明确给项目负责人，正式录屏/独立审批/CI 仍待收口。
+- 2026-09-21：v1.9.2 用户调整安排：等待项目负责人前端计划，原则上明天再改，暂缓录屏；保存今日基线并补可恢复交接，未改功能代码。
 - 2026-09-22：v1.9.3 合并 main 的可信智能运营规范并将本计划 canonical 编号顺延为 P013；完成安全门禁根因和兼容升级实验，因官方 peer 不兼容已回退，等待负责人安全决策。
-- 2026-09-22：v1.10.0 实际升级 Vitest 4.1.11，创建 ADR-017 Review 和精确限时 OSV 例外；本地 OSV/gitleaks 安全命令通过，等待远端 CI 与李彬审批。
+- 2026-09-22：v1.10.0 实际升级 Vitest 4.1.11，创建 ADR-017 Review 和精确限时 OSV 例外；本地 OSV/gitleaks 安全命令通过，等待远端 CI 与项目负责人审批。
 - 2026-09-22：v1.10.1 依赖安全收口——根 package.json overrides 提升 DCloud 构建链 9 组高危传递依赖（@babel/core、@intlify/*、adm-zip、ws、express、jpeg-js、path-to-regexp、postcss、postcss-selector-parser），npm audit 13 high → 1 high，OSV 豁免清单元余条目同步裁剪；修复 vitest.config.ts 中文路径 alias（114 Vitest 4 不再需要 loupe/tinyspy）；维修工单契约校准为非本人/不存在统一 404 并同步 Client（OpenAPI v1.1.9）。Web 119/119、小程序 36 项、类型/Lint/构建/契约全绿。
-- 2026-09-22：v1.10.2 合并收口——Vitest 4.1.11 因 npm 全新解析丢 express/cac 依赖链（npm 11.9/11.19 均复现）回退 3.2.7 并补充 mocker OSV 豁免；远端 CI 全绿；李彬 Review 通过，PR #43 合入 main（`bccdce5`）。
+- 2026-09-22：v1.10.2 合并收口——Vitest 4.1.11 因 npm 全新解析丢 express/cac 依赖链（npm 11.9/11.19 均复现）回退 3.2.7 并补充 mocker OSV 豁免；远端 CI 全绿；项目负责人 Review 通过，PR #43 合入 main（`bccdce5`）。
 - 2026-10-01：v1.10.4 交付复核——补齐七段 MP4 元数据模板和 Review 补证模板，明确本机搜索边界、历史/当前状态和 P012/P014 边界；P012-6b、Review 补证及 ADR-017 安全例外退出仍 Pending。
 - 2026-10-01：v1.10.5 Vitest 安全退出——npm 11.12.1 空依赖安装成功，Vitest 4.1.11、小程序三项门禁及完整统一门禁通过；删除 Vitest/@vitest/mocker 例外，剩余 Vite/esbuild/phin 三项由 DCloud/Jimp 锁定。P013 本地演示归档要求 ADR-017 Review 通过；例外清零继续按到期日/正式发布门禁执行。
 - 2026-10-01：v1.10.6 用户确认延期正式录屏；代码与安全收口继续推进，P012-6b 和 P013 归档保持 Pending，待人工录屏窗口恢复。
-- 2026-10-03：v1.10.7 Review/决策收口——PR #49 已由李彬合入且两个 CI check 成功；李彬在 PR Conversation 明确确认 Review 通过并同意 ADR-017 转 `Active`。Review 补证与安全 Review 完成，仅正式微信 MP4/元数据继续阻塞 P012-6b 和 P013 归档。
-- 2026-10-03：v1.10.8 新公告处置——PR #50 的统一验证成功，安全扫描因无修复版本的 `braces` 高危公告正确阻塞；新增确切 GHSA ID、限时至 2026-10-31 的提议例外，ADR-017 v1.1.0 重新进入 Review，等待 CI 和李彬确认。
+- 2026-10-03：v1.10.7 Review/决策收口——PR #49 已由项目负责人合入且两个 CI check 成功；项目负责人在 PR Conversation 明确确认 Review 通过并同意 ADR-017 转 `Active`。Review 补证与安全 Review 完成，仅正式微信 MP4/元数据继续阻塞 P012-6b 和 P013 归档。
+- 2026-10-03：v1.10.8 新公告处置——PR #50 的统一验证成功，安全扫描因无修复版本的 `braces` 高危公告正确阻塞；新增确切 GHSA ID、限时至 2026-10-31 的提议例外，ADR-017 v1.1.0 重新进入 Review，等待 CI 和项目负责人确认。
 - 2026-10-03：v1.10.9 密钥扫描定位——远端确认 braces 确切例外生效且 OSV 无未接受问题；gitleaks 报告 1 条命中但默认日志未定位，安全命令保留 100% 脱敏并启用 verbose，等待下一轮 CI 给出规则、文件和提交后再处置。
 - 2026-10-03：v1.10.10 gitleaks 精确处置——命中确认为 P016 集成测试固定幂等键误报；新增单一 fingerprint，不忽略文件/规则/字符串模式，等待远端安全门禁复核。
 - 2026-10-21：v1.10.12 基于最新 main 复核 PR #51 已合并及双 CI 成功、ADR-017 当前批准状态和五项例外升级路径；记录小程序 38 passed / 4 skipped、类型与构建通过，以及 audit 新发现和本机安全工具缺失。正式录屏仍延期，不关闭 P012-6b 或归档 P013；未修改依赖或接受新风险。

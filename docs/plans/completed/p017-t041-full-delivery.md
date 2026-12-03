@@ -46,7 +46,7 @@ related_documents:
 - [x] RED：Linux 在现有 PostgreSQL Testcontainers 上运行两条定向断言，均在预期 403 时返回 200，无跳过。证据位于本工作树 `temp/P017-billing-role-fix/java-red.log`。
 - [x] 独立 GREEN：三组 Java 定向类 43 项全过，Web 定向 11 项及生产构建通过。真实 Chromium 经管理员撤销财务角色，原会话账单列表、详情和趋势均为 403，页面清除旧行、金额摘要和详情。独立财务对照保持 200，恢复角色后原会话三个查询均为 200。原始结果见本工作树 `temp/P017-billing-role-fix/browser-standalone/browser.json`。
 - 已从原会话候选整合启动清理修复、双节点验证脚本与说明。新旧节点混跑时，组合节点执行当前账单授权，旧节点仍执行旧规则。需退出承接账单流量的旧节点后，才能宣称全入口撤权生效。
-- 按 2026-11-23 补充授权，组合候选另纳入 Runtime 多余催缴修复的 `nodes.py` 和 `test_query_loop_phase2.py`。官方 Flash 复测与验收包由评测和实机验收对话协调。李彬实机签收待做。
+- 按 2026-11-23 补充授权，组合候选另纳入 Runtime 多余催缴修复的 `nodes.py` 和 `test_query_loop_phase2.py`。官方 Flash 复测与验收包由评测和实机验收对话协调。项目负责人实机签收待做。
 - 独立复核另覆盖同页并发读取。当前页面仍有效时，任一账单读取 403 均作废已发出的读取。权限恢复后通过收到拒绝后发起的新查询重新展示。Playwright 保留乱序响应和恢复断言。
 - 组合候选使用临时 Git 索引冻结，树 SHA、完整门禁及复验结果记录在本工作树 `temp/P017-billing-role-fix/verification.md`。
 

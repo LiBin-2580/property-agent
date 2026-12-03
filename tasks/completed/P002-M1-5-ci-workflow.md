@@ -71,7 +71,7 @@
 1. 创建功能分支（如 `feat/m1-verify-ci`），提交 workflow 与 verify 命令相关变更。
 2. 推送并观察 GitHub Actions：先看 job 启动/依赖安装，再确认 `npm run verify` 全绿、`npm run verify:security` 全绿。
 3. 如失败：逐项修复（环境差异、命令路径、版本问题），记录发现到 evidence；不通过降级手段掩盖失败。
-4. 按 CONTRIBUTING.md 走 PR 流程，项目负责人（李彬）或受委托 Review 后合入。
+4. 按 CONTRIBUTING.md 走 PR 流程，项目项目负责人或受委托 Review 后合入。
 
 **验证**：
 - [ ] CI 首个构建绿色（两个 job 均通过）
@@ -84,7 +84,7 @@
 
 **操作**：
 1. `README.md` 验证节注明 CI 入口（PR 自动运行同一组 `npm run verify` / `verify:security`）。
-2. 如新增 workflow 归属到 `.github/CODEOWNERS`，按现有格式补充（保持 李彬/曾旭辉 共同评审）。
+2. 如新增 workflow 归属到 `.github/CODEOWNERS`，按现有格式补充（保持 项目负责人/纵向业务负责人 共同评审）。
 3. 不修改 Active 业务文档；冻结记录（Quality Spec 回填、浏览器兼容性/性能基准）留待 P002-M1-6。
 
 **验证**：

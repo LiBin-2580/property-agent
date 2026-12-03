@@ -2,9 +2,9 @@
 title: P016-B04 Phase 4 23.b 设计审查与编码就绪准备
 status: Review
 version: 0.4.0
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - 曾旭辉
+  - 纵向业务负责人
 last_updated: 2026-10-09
 ---
 

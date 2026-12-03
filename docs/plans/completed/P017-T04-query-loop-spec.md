@@ -2,7 +2,7 @@
 title: P017-T04 员工查询 Loop Agent 设计 Spec
 plan_id: P017-T04
 status: Archived
-owner: 李彬
+owner: 项目负责人
 created_at: 2026-11-21
 last_updated: 2026-11-27
 related_documents:

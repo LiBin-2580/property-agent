@@ -5,7 +5,7 @@ phase: M8-3
 reviewed_at: 2026-09-05
 branch: feat/m8-review-completion
 base: main d7dc9e3
-reviewer: 李彬（项目负责人，代码核对与测试复跑由 ZCode 代执行）
+reviewer: 项目负责人（代码核对与测试复跑由 ZCode 代执行）
 ---
 
 # M8-3 失败任务生命周期独立 Review 记录

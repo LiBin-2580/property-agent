@@ -2,9 +2,9 @@
 title: M9 演示环境与 Agent 可观察性改进计划
 status: Active
 version: 1.0.7
-owner: 曾旭辉
+owner: 纵向业务负责人
 reviewers:
-  - 李彬
+  - 项目负责人
 last_updated: 2026-09-19
 source_of_truth_for:
   - IMP-003 至 IMP-006 的实施范围

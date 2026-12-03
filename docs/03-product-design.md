@@ -2,9 +2,9 @@
 title: 物业 Agent V1 产品设计
 status: Active
 version: 1.1.71
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - Codex（受李彬委托执行独立 Review）
+  - Codex（受项目负责人委托执行独立 Review）
 last_updated: 2026-11-27
 last_reviewed: 2026-10-03
 source_of_truth_for:

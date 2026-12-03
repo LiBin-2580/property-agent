@@ -195,7 +195,7 @@ M8-1 AuditEvent/Operations 审计基础、ToolPipeline 审计闭环、可信业�
 
 | 项目 | 值 |
 |------|-----|
-| Reviewer | 李彬（项目负责人，代码核对与测试复跑由 ZCode 代执行） |
+| Reviewer | 项目负责人（代码核对与测试复跑由 ZCode 代执行） |
 | Review 基线 | main `d7dc9e3`（含 M8-3/M8-5/M8-6 后续演进后的最终实现） |
 | 结论 | **通过** |
 

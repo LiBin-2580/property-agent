@@ -39,4 +39,4 @@ scope: PAGE-BILL-001 收费标准名称关键词搜索
 - 状态：**PASS（2026-10-16 负责人确认）**。功能与视觉验收通过；无新增待修复项。
 - 结论依据：负责人本次明确确认，不伪造截图、逐项执行日志或额外测试结果。
 - 自动化验证与独立实现 Review 结果保持不变：PostgreSQL 回归 37/37 与差量 11/11、Web 349/349、真实 Vue 组件浏览器 5/5、OpenAPI/Client SHA256 一致性，以及独立 Review 最终 PASS（见 [实施 Review](implementation-review.md)）。
-- 本轮未记录新的缺陷或豁免；验收通过后已执行完整合并前门禁与 Git 交付：提交 `7f63957`，[PR #67](https://github.com/LiBin-2580/property-agent/pull/67) 于 2026-10-16 合并至 main（merge `dda1948`），远端 CI `统一验证` 与 `安全扫描` 均 SUCCESS，Phase 4 关闭。
+- 本轮未记录新的缺陷或豁免；验收通过后已执行完整合并前门禁与 Git 交付：提交 `7f63957`，PR #67 于 2026-10-16 合并至 main（merge `dda1948`），远端 CI `统一验证` 与 `安全扫描` 均 SUCCESS，Phase 4 关闭。

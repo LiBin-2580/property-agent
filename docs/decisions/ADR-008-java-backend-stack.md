@@ -4,9 +4,9 @@ decision_id: ADR-008
 status: Superseded
 date: 2026-08-06
 owners:
-  - 李彬
+  - 项目负责人
 reviewers:
-  - 曾旭辉
+  - 纵向业务负责人
 supersedes: null
 superseded_by: ADR-011
 related_documents:

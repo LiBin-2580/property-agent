@@ -2,7 +2,7 @@
 title: P016-B04 Phase 5 21.b 知识文档文件导入 ExecPlan
 status: Archived
 version: 1.0.0
-owner: 李彬
+owner: 项目负责人
 created: 2026-10-11
 last_updated: 2026-10-13
 related_documents:
@@ -26,7 +26,7 @@ related_documents:
 
 - Candidate：P014-API-21.b（P016-B04 Phase 5 / W5 文件导入）。
 - Child Spec：`tasks/P016-B04-21b-knowledge-document-import.md`（设计已定稿）。
-- 负责人：李彬（产品/技术）；核心 Review：曾旭辉。
+- 负责人：项目负责人（产品/技术）；核心 Review：纵向业务负责人。
 - 技术设计依据：System Design §11.3「21.b 演示版实施设计（2026-10-11 定稿，含 PoC 验证）」。
 - 契约依据：OpenAPI v1.1.45 `POST /knowledge/documents/import`（`importKnowledgeDocument`；成功重放 201、失败重放返回首次错误状态码）。
 - 授权状态：M0～M5 全部通过（含 `verify:security`）；负责人已授权 M5 演示准备、人工验收辅助、必要文档收口与 Git 候选筛选。隔离环境业务闭环已实际完成，负责人功能/视觉验收 PASS（2026-10-12）；本地 Commit 已授权；Push/PR/Merge 未授权。

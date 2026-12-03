@@ -2,11 +2,11 @@
 title: 物业 Agent V1 AI Agent 规格
 status: Active
 version: 1.3.23
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - 曾旭辉
-  - opencode（受李彬委托代曾旭辉执行独立 Review）
-  - ZCode（受李彬委托执行 v1.1.0 Review）
+  - 纵向业务负责人
+  - opencode（受项目负责人委托执行独立 Review）
+  - ZCode（受项目负责人委托执行 v1.1.0 Review）
 last_updated: 2026-11-27
 last_reviewed: 2026-09-09
 source_of_truth_for:
@@ -513,7 +513,7 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 
 无活跃 Blocking。
 
-已关闭（2026-08-07 独立 Review 确认）：`BLK-AGT-001` 本文档 Review 转 Active 需项目负责人 Review 与独立 Review（文档状态门禁）。独立 Review 由 opencode 受李彬委托代曾旭辉执行，逐项校准 PRD、Domain Model、System Design、ADR-002/003/013 及 API Contract，未发现新增 Blocking。
+已关闭（2026-08-07 独立 Review 确认）：`BLK-AGT-001` 本文档 Review 转 Active 需项目负责人 Review 与独立 Review（文档状态门禁）。独立 Review 由 opencode 受项目负责人委托执行，逐项校准 PRD、Domain Model、System Design、ADR-002/003/013 及 API Contract，未发现新增 Blocking。
 
 已关闭（2026-08-07 项目负责人确认）：`BLK-AGT-002` 内部服务认证方案（§16.1、ADR-013）；`BLK-AGT-003` 催缴函草稿承载方案（§16.2）；`BLK-AGT-004` 效果指标阈值与成本时延基线（§12.2、§13）；`BLK-AGT-005` `send-reminder` 工具与 Worker 双入口语义（§2.3、§11）。
 
@@ -590,7 +590,7 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 
 - 2026-08-07：依据 Active PRD、Product Design、Domain Model、System Design、ADR-002、ADR-003 与 API Contract Draft 创建本文档 v0.1.0；建立统一运行时策略、三个 Subgraph 规格、工具权限总表、固定 eval 与版本管理；提出内部服务认证方案与催缴函草稿承载方案以解决 `BLK-API-002/003`，登记 `BLK-AGT-001` 至 `BLK-AGT-005` 等待项目负责人确认。
 - 2026-08-07：项目负责人确认 `BLK-AGT-002`（服务间认证 HMAC 方案，形成 ADR-013）、`BLK-AGT-003`（催缴函草稿承载方案）、`BLK-AGT-004`（效果指标与成本时延基线）、`BLK-AGT-005`（send-reminder 双入口语义）；同步冻结到 API Contract v0.2.0；本文档升级为 Review v0.2.0，等待独立 Review 后转 Active。
-- 2026-08-07：opencode 受李彬委托代曾旭辉完成独立 Review，逐项校准 PRD、Domain Model、System Design、ADR-002/003/013 及 API Contract，未发现新增 Blocking；关闭 `BLK-AGT-001`，本文档转为 Active v1.0.0。
+- 2026-08-07：opencode 受项目负责人委托完成独立 Review，逐项校准 PRD、Domain Model、System Design、ADR-002/003/013 及 API Contract，未发现新增 Blocking；关闭 `BLK-AGT-001`，本文档转为 Active v1.0.0。
 - 2026-08-22：P006-M4-4b Blocking 收口（ADR-014）：§6.4 处理流程细化（M4 报修/缴费转人工、M5/M7 接入 Subgraph 前置条件）；新增多意图原子处理规则（任一意图不安全则整条消息转人工）；§6.5 输出 Schema 增强（actionPlan 枚举）；§5.4 失败与降级补充 processingState 映射；与 API Contract v1.0.3 交叉校准通过；升级 v1.1.0 并转为 Active。
 - 2026-08-26：M5 工具与路由更新（v1.2.0）：§11 工具表新增 query-work-order-context（L1 只读）和 classify-work-order（L1 写幂等）；§7.5 分类与派单分离（先 classify 再 assign，EMERGENCY 必须 L2，L3 禁止 auto-assign/request-approval）；§9.1 WORK_ORDER 路由接入维修 Subgraph（完整顺序：query-work-order-context→模型→classify→三分支）；API Contract 版本引用更新为 v1.0.5。
 - 2026-09-09：P010 客服 Agent 修复（v1.3.0）——`query-context` 增加有界近期对话，供本次 Run 识别已确认信息；知识检索结果进入第二次受控模型回答调用，sources 只取真实工具结果；上下文/检索/回答模型失败均 fail closed 转人工；Prompt 采用 system 规则与 user JSON 数据隔离；不新增长期/语义记忆。

@@ -2,7 +2,7 @@
 title: P018 Phase 3 多 Agent Wiki 扩展规格与实施计划
 status: Archived
 version: 1.0.2
-owner: 李彬
+owner: 项目负责人
 reviewers:
   - 独立双轴代码评审（Standards 轴 + Spec & Security 轴）已于 2026-11-27 差量复审 PASS（见 docs/reviews/P018-P3/implementation-review.md）
 created_at: 2026-11-27
