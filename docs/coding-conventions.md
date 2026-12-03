@@ -2,9 +2,9 @@
 title: 物业 Agent V1 编码约定
 status: Active
 version: 1.4.5
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - 曾旭辉
+  - 纵向业务负责人
 last_updated: 2026-11-27
 last_reviewed: 2026-08-14
 source_of_truth_for:

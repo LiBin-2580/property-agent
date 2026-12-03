@@ -3,7 +3,7 @@
 ## P012-1 Session + CSRF 认证 PoC
 
 - 日期：2026-09-20
-- 验收人：曾旭辉
+- 验收人：纵向业务负责人
 - 环境：微信开发者工具 Stable 2.01.2510280、`touristappid`、本地 Java API `http://127.0.0.1:8080`
 - 配置：本地演示勾选“不校验合法域名、web-view（业务域名）、TLS 版本以及 HTTPS 证书”；该配置不用于正式发布。
 
@@ -74,6 +74,6 @@
 
 - 正式微信 MP4 尚未提供或归档；当前证据仍只有截图、API/数据库核对和人工 UAT。搜索仓库及登记 worktree 未发现 P012/小程序录屏文件，因此尚无文件名、实际路径、时长、日期或 SHA-256 可登记。
 - PR #43 已于 2026-09-22 以 `bccdce5` 合入 main，`npm run verify` 与 `verify:security` check 成功；但 GitHub formal reviews 查询返回 0 条 review、0 条 `APPROVED`、无 requested reviewer。项目文档中的 Review 通过记录需维护者确认，不能由自动测试或自 Review 替代。
-- PR #49 head `751b65b` 的统一验证与安全检查成功，并于 2026-10-02 由李彬以 `8358a092` 合入 main；2026-10-03 李彬在 PR Conversation 明确确认 Review 通过并同意 ADR-017 转 `Active`。Review 补证完成，普通评论不伪写为 GitHub formal `APPROVED` review。
+- PR #49 head `751b65b` 的统一验证与安全检查成功，并于 2026-10-02 由项目负责人以 `8358a092` 合入 main；2026-10-03 项目负责人在 PR Conversation 明确确认 Review 通过并同意 ADR-017 转 `Active`。Review 补证完成，普通评论不伪写为 GitHub formal `APPROVED` review。
 - PR #50 首次统一验证成功，但安全扫描因新公告 `braces@3.0.3 / GHSA-vfj7-8cjw-p6xm` 失败；该包只由 DCloud 构建链传递引入且当前无修复版本。确切 GHSA ID 的限时例外已提议，ADR-017 v1.1.0 重新进入 Review，详见 [braces 安全 Review 记录](P013-braces-security-review-20261003.md)。
 - 微信开发者工具人工点击和录屏仍是外部待办；不能用 Web 回退、静态截图或伪造数据替代。详细阻塞与七段操作见 [P012-6b 状态复核](P012-6b-status-20260927.md)。P012-6b 保持未完成，P013 保持 Active。

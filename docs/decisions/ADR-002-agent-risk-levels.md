@@ -4,7 +4,7 @@ decision_id: ADR-002
 status: Active
 date: 2026-08-05
 owners:
-  - 李彬
+  - 项目负责人
 supersedes: null
 superseded_by: null
 related_documents:

@@ -2,9 +2,9 @@
 title: 导入映射预检的请求期临时文件边界
 status: Active
 version: 1.0.1
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - 李彬
+  - 项目负责人
 last_updated: 2026-10-04
 last_reviewed: 2026-10-04
 source_of_truth_for:

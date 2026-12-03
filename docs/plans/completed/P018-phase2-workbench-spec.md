@@ -2,7 +2,7 @@
 title: P018 Phase 2 管理端完整 Wiki 工作台规格与实施计划
 status: Archived
 version: 1.0.2
-owner: 李彬
+owner: 项目负责人
 reviewers:
   - 待安排（独立只读 Spec Review 按需执行，不替代实施期独立代码 Review）
 created_at: 2026-11-27

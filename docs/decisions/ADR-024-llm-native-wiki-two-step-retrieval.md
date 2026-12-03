@@ -4,10 +4,10 @@ decision_id: ADR-024
 status: Active
 date: 2026-11-26
 owners:
-  - 李彬
+  - 项目负责人
 reviewers:
   - 独立只读 Spec Review（docs/reviews/P018/design-review.md）
-  - 李彬
+  - 项目负责人
 supersedes: null
 amends:
   - ADR-014（局部修订：客服只读知识工具由 `knowledge-search` 升级为 `wiki-index` + `wiki-read-pages`，并增加 `reply-message` TOCTOU 复核与转人工闭环）

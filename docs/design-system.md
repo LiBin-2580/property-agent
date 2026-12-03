@@ -2,9 +2,9 @@
 title: 物业 Agent 统一设计系统（可信智能运营）
 status: Active
 version: 2.1.1
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - 李彬（项目负责人确认视觉方向）
+  - 项目负责人（确认视觉方向）
 last_updated: 2026-09-27
 last_reviewed: 2026-09-25
 source_of_truth_for:

@@ -3,9 +3,9 @@ title: M3 知识库与客服对话人工闭环落地计划
 plan_id: P004
 status: Archived
 version: 0.2.0
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - 曾旭辉
+  - 纵向业务负责人
 created_at: 2026-08-20
 last_updated: 2026-08-21
 scope:
@@ -40,7 +40,7 @@ governing_document: docs/09-delivery-plan.md（M3 里程碑）
 
 ## 2. 当前工作区状态
 
-- M2 身份与基础台账已完成（P003，2026-08-19 验收通过，曾旭辉独立复核无 Blocking）：identity/property/importjob 模块、Migration V4~V8、业主登录体系、Excel 导入、安全隔离测试收口；`npm run verify` 全绿（Java 61 测试、前端 4 项、TEST-CON-001/002、Python 3 项）。
+- M2 身份与基础台账已完成（P003，2026-08-19 验收通过，纵向业务负责人独立复核无 Blocking）：identity/property/importjob 模块、Migration V4~V8、业主登录体系、Excel 导入、安全隔离测试收口；`npm run verify` 全绿（Java 61 测试、前端 4 项、TEST-CON-001/002、Python 3 项）。
 - Git 分支：`feat/m3-knowledge-customer-service`（2026-08-20 从 main 创建），工作区干净。
 - `apps/server`：13 个 Spring Modulith 骨架模块已注册（含 `knowledge`、`customerservice`、`workflow`、`shared`、`config`、`web`）；identity/property/importjob 已实现；最小 Outbox/Worker 骨架、POI、MinIO SDK、幂等键、CSRF、Problem Details、RLS 基础设施全部就绪。
 - `apps/web`：管理端（登录/账号/台账/导入/工作台）与业主端（登录/房屋摘要）页面就绪；`packages/api-client` 已从契约 v1.0.2 生成（M2-5 重新生成过）。
@@ -94,7 +94,7 @@ governing_document: docs/09-delivery-plan.md（M3 里程碑）
 - 新增/实现：`apps/server/src/main/java/com/propertyagent/server/{knowledge,customerservice,billing}/**`（billing 仅摘要查询最小子集）、`apps/server/src/main/resources/db/migration/V9~V11`、`apps/server/src/test/**`（KnowledgeArticleTest、ConversationTest、CustomerServiceBillSummaryTest、状态机与安全测试类）。
 - 前端：`apps/web/src/admin/knowledge/KnowledgeBasePage.vue`（PAGE-KB-001）、`apps/web/src/admin/customerservice/ConversationListPage.vue` 与 `ConversationDetailPage.vue`（PAGE-CS-001/002）、`apps/web/src/admin/customerservice/components/BillSummaryCard.vue`（账单摘要组件）、`apps/web/src/owner/conversations/OwnerConversationsPage.vue`（PAGE-OWN-003）；路由接线 `apps/web/src/router/index.ts`、管理端菜单接线 `apps/web/src/layouts/AdminLayout.vue`、业主端入口接线 `apps/web/src/layouts/OwnerLayout.vue`。
 - 依赖：**无新增生产依赖**（POI/MinIO 已随 M2 确认；消息附件不实现）。
-- 文档：`docs/CURRENT.md`、`docs/00-index.md`、`CHANGELOG.md`、`docs/09-delivery-plan.md`（§3.3 与 §4 的 M3 负责人同步为李彬，决策 3）、本文件；`docs/traceability-matrix.md` 仅当矩阵行状态需要更新时同步（预期保持 Ready）。
+- 文档：`docs/CURRENT.md`、`docs/00-index.md`、`CHANGELOG.md`、`docs/09-delivery-plan.md`（§3.3 与 §4 的 M3 负责人同步为项目负责人，决策 3）、本文件；`docs/traceability-matrix.md` 仅当矩阵行状态需要更新时同步（预期保持 Ready）。
 - 不修改：`docs/06-api-contract.yaml`（除非按 §9 触发变更传播）、`infra/**`（除非发现环境缺陷）、任何其他 Active 文档的业务事实。
 
 ## 6. 里程碑与实施顺序
@@ -166,7 +166,7 @@ P004-M3-1（knowledge）与 P004-M3-2（customerservice）无依赖（不同模�
    - `AC-031` 演示：本地真实库以 migration_role 直插演示 bill 行（临时数据，验收后清理，不进入 Migration 固化），手工 HTTP 验证客服账单摘要仅见允许字段（`TEST-SEC-010` + 手工抽查）。
 2. 验收记录：`AC-008`（接管拒绝框架，M4 全链路收口口径按 Delivery Plan §5 分阶段表述登记）、`AC-031`；`FR-CS-001/002/008/009/010` 矩阵行状态核对。
 3. 文档传播：`docs/CURRENT.md`（M3 完成、下一步 M4/M6 并行窗口）、`docs/00-index.md`（活跃计划 P004 状态）、`CHANGELOG.md`（M3 用户可见变化）；`BLK-DEL-003` 记录 M3 部分关闭状态；本文件归档 `docs/plans/completed/`。（Delivery Plan §3.3/§4 的 M3 负责人同步已随 ExecPlan 批准时执行，决策 3，此处不重复）
-4. 曾旭辉独立复核（无其他协作者时由项目负责人安排替代复核人，按 CONTRIBUTING 规则执行）。
+4. 纵向业务负责人独立复核（无其他协作者时由项目负责人安排替代复核人，按 CONTRIBUTING 规则执行）。
 
 ## 7. 编码或实施就绪门禁
 
@@ -207,7 +207,7 @@ P004-M3-1（knowledge）与 P004-M3-2（customerservice）无依赖（不同模�
 
 ## 11. 进度
 
-- [x] 2026-08-20：创建本 ExecPlan（P004-M3），完成编码就绪检查（无未解决 Blocking）；创建分支 `feat/m3-knowledge-customer-service`；项目负责人人工确认 ExecPlan 审查修正（P0×3/P1×4/P2×3 全部采纳）后批准整体计划与 §14 决策 1/2/3（bill 最小表、意图建表不建 API、M3 负责人同步李彬，同步动作随批准执行）；状态转 Active v0.2.0；Delivery Plan §2.5 分工与 M3 节负责人同步为李彬；`BLK-DEL-003` M3 部分关闭。
+- [x] 2026-08-20：创建本 ExecPlan（P004-M3），完成编码就绪检查（无未解决 Blocking）；创建分支 `feat/m3-knowledge-customer-service`；项目负责人人工确认 ExecPlan 审查修正（P0×3/P1×4/P2×3 全部采纳）后批准整体计划与 §14 决策 1/2/3（bill 最小表、意图建表不建 API、M3 负责人同步项目负责人，同步动作随批准执行）；状态转 Active v0.2.0；Delivery Plan §2.5 分工与 M3 节负责人同步为项目负责人；`BLK-DEL-003` M3 部分关闭。
 - [x] P004-M3-1：knowledge 模块与知识库管理（Migration V9 + 6 API + PAGE-KB-001 + TEST-KB-001/TEST-SM-002）。
 - [x] 2026-08-20：P004-M3-1 完成。实施记录：契约 `KnowledgeArticleUpdateRequest` 无 version 字段（实现按契约，服务端乐观锁防御保留，与 P003-M2-4 同哲学登记为观察；乐观锁 0 行经 Repository 层双实体测试验证，HTTP 层无版本参数无法稳定构造并发窗口；同事务 MyBatis 一级缓存复用对象，并发实体须独立构造）；publish 允许 DRAFT/DISABLED→PUBLISHED（STATE-KB-001 含 DISABLED 重新发布）；`KnowledgeArticleResponse` 无 updatedAt（契约定义，DTO 已对齐）。验证：MigrationTest 6 项、KnowledgeArticleIntegrationTest 6 项（TEST-KB-001/TEST-SM-002/TEST-SM-003 事件审计）、前端 typecheck/lint/build/test、openapi/client 一致性、mvnw verify 67 测试全绿、Python 3 项全绿。
 - [x] P004-M3-2：customerservice 模块与对话消息（Migration V10 + 9 个对话/消息 API + PAGE-OWN-003 + TEST-CS-001）。
@@ -232,7 +232,7 @@ P004-M3-1（knowledge）与 P004-M3-2（customerservice）无依赖（不同模�
 
 - **决策 1（2026-08-20，项目负责人确认）**：M3 建立最小 bill 表（`V11__bill_summary_minimal.sql`），仅含 `CustomerServiceBillSummary` 摘要所需字段（fee_type、amount、paid_amount、unpaid_amount、period、due_date、status、arrears_days），FORCE RLS；M6 在此基础上扩展收费标准/缴费/分配/更正与业务唯一约束。理由：`FR-CS-010`/`AC-031` 是 M3 交付物，账单事实若延到 M6 将导致 M3 完成定义无法满足；最小表保持 M3 范围不膨胀。
 - **决策 2（2026-08-20，项目负责人确认）**：intent 表（`ENTITY-CS-003`）在 M3 建表（字段为 M4 Agent 预留），不建意图标注 API/UI（PRD/契约无定义）；"多意图标注（人工确认）"入口随 M4 Agent 意图识别接线。理由：意图识别归 `FR-CS-003/004`（M4），M3 无消费方，建 API 属契约变更且无需求依据。
-- **决策 3（2026-08-20，项目负责人确认）**：M3 负责人由 Delivery Plan 原记载的曾旭辉变更为李彬（团队调整，M3 单人执行，含管理端与业主端页面）；**同步动作在 ExecPlan 批准时立即执行（更新 `docs/09-delivery-plan.md` §3.3 与 §4），不等 M3-6**。理由：当前仅李彬一人执行项目，原分工记载与实际不符；负责人变更是当前事实，应避免中间态记载错误。
+- **决策 3（2026-08-20，项目负责人确认）**：M3 负责人由 Delivery Plan 原记载的纵向业务负责人变更为项目负责人（团队调整，M3 单人执行，含管理端与业主端页面）；**同步动作在 ExecPlan 批准时立即执行（更新 `docs/09-delivery-plan.md` §3.3 与 §4），不等 M3-6**。理由：当前仅项目负责人一人执行项目，原分工记载与实际不符；负责人变更是当前事实，应避免中间态记载错误。
 - **假设 1**：编辑 PUBLISHED 条目后状态回 DRAFT，需重新发布才生效（已发布内容不得静默变更，`BR-008` 语义）；契约仅声明"版本递增"，本假设记录等待项目负责人确认，不改变业务含义。
 - **假设 2**：客服补录仅限已有对话（契约无客服创建对话端点）；若后续需要"客服代业主发起诉求"，属契约变更，按 §8 传播流程处理。
 - **假设 3（M3 阶段口径，与 M2 决策 3 的 AC-028 阶段口径风格一致）**：契约声明"ROLE-002 可见本人处理范围"，但 V1 无对话分配/处理范围实体承载（M8 的 WorkItem 分配属失败任务范畴，非对话范围），M3 阶段 ROLE-002 与 ROLE-001 同样可见全部对话；若后续需要对话分配机制，属契约变更，按 §8 传播流程处理。
@@ -250,4 +250,4 @@ P004-M3-1（knowledge）与 P004-M3-2（customerservice）无依赖（不同模�
 - 2026-08-20：创建初版计划，作为 Delivery Plan M3 里程碑的实施 ExecPlan（P004）；完成编码就绪检查并登记三项决策（bill 最小表、意图建表不建 API、M3 负责人同步）与七项假设待项目负责人确认。
 - 2026-08-20：ExecPlan review 修正（spec-review 六维度，流程一）：M3-2 补充 `createOwnerConversation` 的 unitId 必须属于当前业主绑定房屋（BR-002/AC-005，非本人绑定 404 不泄露存在性）；`conversation.unit_id` 外键明确为带 tenant 维度 FK 到 property_unit（与 M2 风格一致，符合 System Design §5.2）；决策 3 的 Delivery Plan 负责人同步提前到 ExecPlan 批准时执行（M3-6 不重复）；假设 3/6 精确化为 M3 阶段口径（与 M2 决策 3 的 AC-028 阶段口径风格一致）。**状态保持 Draft，待项目负责人人工确认后转 Active。**
 - 2026-08-20：ExecPlan 审查报告修正（六维度，P0×3/P1×4/P2×3）：①`bill.unit_id` 明确 FK 到 property_unit、`unitName` 经 JOIN property_unit 获取（P0-1）；②`PAUSED` 明确为可叠加独立控制状态、由 M4 AgentControl 承载，conversation 列与 control 事件均不含该值（P0-2）；③种子 bill 数据方式明确为测试夹具 INSERT + 本地直插演示数据（验收后清理，不固化 Migration，P0-3）；④§10 增补 selectOne RLS 兼容性风险（P003 发现 1 同族，P1-4）；⑤§5 补路由/菜单/组件精确路径（P1-5）；⑥§6 明确 api-client 无需重新生成（契约未变）、并说明 M3-1/M3-2 并行关系（P1-6/P2-10）；⑦§9 人工消息通道验证措辞精确化（P1-7）；⑧`knowledge_article_event` 补 version/note 字段（P2-8）；⑨`listConversations` 补关键词三段并集匹配策略（P2-9）。**状态保持 Draft，待项目负责人人工确认后转 Active。**
-- 2026-08-20：项目负责人人工确认审查修正（P0×3/P1×4/P2×3 全部采纳）后批准整体计划与 §14 决策 1/2/3（bill 最小表、意图建表不建 API、M3 负责人同步李彬，同步动作随批准执行）；状态转 `Active` v0.2.0；Delivery Plan §2.5 分工与 M3 节负责人同步为李彬（决策 3）；`BLK-DEL-003` M3 部分关闭。开始执行 P004-M3-1（knowledge 模块与知识库管理）。
+- 2026-08-20：项目负责人人工确认审查修正（P0×3/P1×4/P2×3 全部采纳）后批准整体计划与 §14 决策 1/2/3（bill 最小表、意图建表不建 API、M3 负责人同步项目负责人，同步动作随批准执行）；状态转 `Active` v0.2.0；Delivery Plan §2.5 分工与 M3 节负责人同步为项目负责人（决策 3）；`BLK-DEL-003` M3 部分关闭。开始执行 P004-M3-1（knowledge 模块与知识库管理）。

@@ -2,9 +2,9 @@
 title: P016-B04 Phase 4 23.b 员工新建客服会话实施准备
 status: Archived
 version: 1.0.0
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - 曾旭辉
+  - 纵向业务负责人
 last_updated: 2026-10-10
 source_of_truth_for:
   - 23.b 实施顺序、文件边界和验收证据规划

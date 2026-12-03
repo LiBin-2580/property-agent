@@ -4,9 +4,9 @@ decision_id: ADR-011
 status: Active
 date: 2026-08-06
 owners:
-  - 李彬
+  - 项目负责人
 reviewers:
-  - 曾旭辉
+  - 纵向业务负责人
 supersedes: ADR-008
 superseded_by: null
 related_documents:

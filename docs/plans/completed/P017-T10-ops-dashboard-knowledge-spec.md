@@ -2,7 +2,7 @@
 title: P017-T10 运营看板与知识库只读工具（P4）
 status: Archived
 version: 0.2.0
-owner: 李彬
+owner: 项目负责人
 reviewers:
   - 2026-11-25 最终差量独立 Review PASS（Blocking 0 / Major 0）；Minor 已处置并补撤权 403 负向用例；负责人验收待完成
 created_at: 2026-11-25

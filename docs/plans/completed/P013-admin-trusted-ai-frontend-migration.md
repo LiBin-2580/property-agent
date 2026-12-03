@@ -3,9 +3,9 @@ title: 管理端可信智能运营前端迁移计划
 plan_id: P013
 status: Archived
 version: 1.14.0
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - 曾旭辉
+  - 纵向业务负责人
 created_at: 2026-09-21
 last_updated: 2026-09-25
 scope:
@@ -28,7 +28,7 @@ related_documents:
 
 > 编号说明（2026-11-19 文档清洗补记）：本计划的 P013 编号后被 `docs/plans/completed/P013-owner-repair-miniapp.md`（业主端与维修端微信小程序）复用。`docs/00-index.md` 与 `docs/CURRENT.md` 中的"P013"均指小程序计划；本归档计划以完整文件名区分，`plan_id` 与正文历史内容保持不变。
 
-本 ExecPlan 从 P012 中拆出李彬负责的管理端前端工作。P012 继续作为三端视觉迁移总控，P013 只负责管理端实现和验收；业主端、维修端 H5 清理以及三端最终 Legacy 清零仍由 P012 收口。
+本 ExecPlan 从 P012 中拆出项目负责人负责的管理端前端工作。P012 继续作为三端视觉迁移总控，P013 只负责管理端实现和验收；业主端、维修端 H5 清理以及三端最终 Legacy 清零仍由 P012 收口。
 
 本 ExecPlan 是持续维护的活文档。执行过程中必须维护进度、发现与意外、决策日志、结果与复盘和修订记录。
 

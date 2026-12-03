@@ -2,7 +2,7 @@
 title: P018 LLM Wiki 知识库与多 Agent 检索改造
 status: Archived
 version: 1.0.0
-owner: 李彬
+owner: 项目负责人
 reviewers:
   - 独立只读 Spec Review（docs/reviews/P018/design-review.md，差量复审 PASS）
 created_at: 2026-11-25

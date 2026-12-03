@@ -4,7 +4,7 @@ plan: P007
 milestone: M5
 step: M5-8
 created: 2026-08-29
-owner: 曾旭辉
+owner: 纵向业务负责人
 ---
 
 # P007-M5 人工验收证据

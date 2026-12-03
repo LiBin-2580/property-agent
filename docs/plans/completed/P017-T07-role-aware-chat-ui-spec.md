@@ -2,7 +2,7 @@
 title: P017-T07 工作对话角色感知与权限说明（P1）
 status: Archived
 version: 1.0.2
-owner: 李彬
+owner: 项目负责人
 reviewers:
   - 待指定（Level B，Planner 自检，无独立 Review 门槛）
 created_at: 2026-11-25

@@ -4,9 +4,9 @@ decision_id: ADR-016
 status: Active
 date: 2026-09-20
 owners:
-  - 李彬
+  - 项目负责人
 reviewers:
-  - 曾旭辉
+  - 纵向业务负责人
 supersedes: null
 superseded_by: null
 related_documents:
@@ -25,7 +25,7 @@ related_documents:
 
 ## 背景与约束
 
-- 项目负责人要求：在当前仓库新建分支，先按现有功能完成业主和维修小程序；管理端功能由李彬继续处理。
+- 项目负责人要求：在当前仓库新建分支，先按现有功能完成业主和维修小程序；管理端功能由项目负责人继续处理。
 - 首期只在本地开发与录屏，不需要 AppID、生产域名或正式发布。
 - 现有后端采用服务端 Session Cookie + CSRF，业主和维修使用不同 Principal；微信小程序不是浏览器，现有 `apps/web/src/shared/api/http.ts` 不能直接复用。
 - Active PRD 和 ADR-006 当前只确认 Web，小程序仍属于范围外，因此本决策生效后必须先传播稳定文档。

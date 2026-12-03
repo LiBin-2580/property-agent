@@ -2,10 +2,10 @@
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
 version: 1.1.75
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - 曾旭辉
-  - Claude Code（受李彬委托代曾旭辉执行独立 Review）
+  - 纵向业务负责人
+  - Claude Code（受项目负责人委托执行独立 Review）
 last_updated: 2026-11-27
 last_reviewed: 2026-10-03
 source_of_truth_for:
@@ -232,7 +232,7 @@ related_documents:
 
 | 编号 | 问题 | 状态 |
 |---|---|---|
-| `BLK-TM-001`（Closed） | 本文件 Draft 需要项目负责人 Review 与独立 Review 后转 Active | 独立 Review 已完成（2026-08-07，Claude Code 受李彬委托代曾旭辉执行），未发现新增 Blocking，文档转为 Active |
+| `BLK-TM-001`（Closed） | 本文件 Draft 需要项目负责人 Review 与独立 Review 后转 Active | 独立 Review 已完成（2026-08-07，Claude Code 受项目负责人委托执行），未发现新增 Blocking，文档转为 Active |
 | `BLK-TM-002`（Closed） | `FR-WO-010`、`FR-OPS-004`、`FR-OPS-006` 无独立 `AC` | 项目负责人已确认（2026-08-07）：采用人工验收与端到端抽查覆盖，不补充独立 `AC`，已更新第 6 节说明 |
 | `BLK-TM-003`（Closed） | 转 `Active` 时需逐行把状态从 `Not Ready` 更新为 `Ready`，并复核 `TEST` 编号与 Quality Spec 一致 | 已执行（2026-08-07）：87 行状态更新为 `Ready`；`TEST` 编号双向一致性由独立 Review 复核通过 |
 | `BLK-TM-B04-001`（Closed） | 07.b 全部编码前门槛已闭合：查询形状冻结与合成基准 EXPLAIN/事务/RLS/唯一 `asOf` 证据审查通过（evidence/P016-B04-07b-evidence.md）、B04 正式 Review、Phase 1 负责人验收与 Coding Readiness 经负责人拍板通过（2026-10-07）；Intent 按 D22 暂缓且不阻断；D15 已验证 | FR-CS-011 已转 Ready；实施待 Phase 2 单独编码授权；k6 P95≤1 秒属于实施后的 M5 |
@@ -256,7 +256,7 @@ related_documents:
 
 ## 8.1 独立 Review 结果
 
-2026 年 8 月 7 日，Claude Code 受李彬委托代曾旭辉执行独立 Review，检查范围包括：73 个 `FR` 全覆盖且编号一致、35 个 `AC` 与 14 个 `NFR` 三处一致、矩阵引用的 51 个 `TEST` 编号全部在 Quality Spec 定义、API operationId 与 `ENTITY/STATE`/`AGENT`/工具名引用有效、全部"不适用"均为显式声明、Blocking 状态合理、元数据合规。未发现新增 Blocking 或非争议一致性问题，本文档满足转为 `Active` 的条件。
+2026 年 8 月 7 日，Claude Code 受项目负责人委托执行独立 Review，检查范围包括：73 个 `FR` 全覆盖且编号一致、35 个 `AC` 与 14 个 `NFR` 三处一致、矩阵引用的 51 个 `TEST` 编号全部在 Quality Spec 定义、API operationId 与 `ENTITY/STATE`/`AGENT`/工具名引用有效、全部"不适用"均为显式声明、Blocking 状态合理、元数据合规。未发现新增 Blocking 或非争议一致性问题，本文档满足转为 `Active` 的条件。
 
 ## P017 员工助手网关
 
@@ -289,7 +289,7 @@ T04.1 三期沿用 FR-AGT-011 和 AGENT-005。`renameStaffFinanceChatConversatio
 ## 9. 修订记录
 
 - 2026-08-07：依据 Active PRD、Product Design、Domain Model、System Design、API Contract、AI Agent Spec 与 Quality Spec Draft 创建 Draft v0.1.0，建立 73 个 `FR`、10 个 `US`、14 个 `NFR` 的完整追踪，登记 `BLK-TM-001` 至 `BLK-TM-003`。
-- 2026-08-07：项目负责人确认 `BLK-TM-002` 采用人工验收覆盖；Claude Code 受李彬委托代曾旭辉完成独立 Review，未发现新增 Blocking；关闭 `BLK-TM-001` 与 `BLK-TM-003`，87 行状态更新为 `Ready`，本文档转为 `Active` v1.0.0。
+- 2026-08-07：项目负责人确认 `BLK-TM-002` 采用人工验收覆盖；Claude Code 受项目负责人委托完成独立 Review，未发现新增 Blocking；关闭 `BLK-TM-001` 与 `BLK-TM-003`，87 行状态更新为 `Ready`，本文档转为 `Active` v1.0.0。
 - 2026-08-07：Delivery Plan 独立 Review 发现两处 eval 责任错配（bump v1.0.1）：`FR-WO-006` 行与 `US-004` 行的 `TEST-AGENT-004` 更正/移除，L3 报修判定责任统一为 `TEST-AGENT-003`，与 Quality Spec §19 `AC-032` 同步修正。
 - 2026-08-18：`FR-ADM-006` 行 `PAGE/FLOW` 列补 `PAGE-ADM-005`（业主账号管理，P003-M2-5a）；§2 覆盖统计页面 23→24（v1.0.2）。
 - 2026-08-19：`FR-ADM-006` 行 `BR` 列补 `INV-015`（一个联系人最多一个业主账号，含停用；决策 8 彻底强制，P003-M2-5 第 6 步，v1.0.3）。

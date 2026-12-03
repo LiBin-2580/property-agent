@@ -3,9 +3,9 @@ title: 管理端 API 实施分批路线图
 plan_id: P016
 status: Archived
 version: 0.9.116
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - 曾旭辉
+  - 纵向业务负责人
 created_at: 2026-09-28
 last_updated: 2026-11-19
 scope:
@@ -553,7 +553,7 @@ flowchart TD
 - [x] 2026-09-28：复核内部 Phase，明确同 Phase 子项按行内顺序逐项执行；修正 `13.b` Runtime 依赖不得导致 W2/W3/W7 顺序死锁，Runtime 子范围经负责人延期后单独进入 W7。
 - [x] 2026-09-28：按独立 Spec 触发条件逐 Batch 判定主 Spec 可纳入范围、独立 Spec 子项及既有 D/Spec；只更新路线图，没有创建任务 Spec。
 - [x] 2026-09-28：逐项处置 Not Ready 子 Candidate 并保留 P015 原分类和 Ready 状态（v0.4.0；该版本的“冻结候选”处置已由 v0.5.0 修订）。
-- [x] 2026-09-28 负责人 Review：李彬确认 Batch 边界、全局波次与跨批次依赖；后续 v0.5.0 确认全部 Candidate 纳入产品升级路线，按既定顺序进入 Batch Spec 阶段；代码仍须独立 Spec Review 和编码就绪门禁。
+- [x] 2026-09-28 负责人 Review：项目负责人确认 Batch 边界、全局波次与跨批次依赖；后续 v0.5.0 确认全部 Candidate 纳入产品升级路线，按既定顺序进入 Batch Spec 阶段；代码仍须独立 Spec Review 和编码就绪门禁。
 - [ ] 后续实施：按既定顺序为各 Batch 建立主 Spec，并为复杂子能力建立独立 Spec；Spec Review 及编码就绪检查通过前不修改代码/API/DB。
 - [x] 2026-10-11：按负责人流程减负要求修订 §5——新增风险分档执行规则：低风险接线/常规扩展由 Batch 主 Spec Review 统一覆盖，不逐项独立 Spec Review；A/B/C/D 缺口类别明确不等于执行风险等级。Candidate 顺序、波次与既有授权边界不变。
 - [x] 2026-10-12：澄清低风险/常规子项可合并记录就绪证据，但 Active 文档、Coding Readiness 与实施授权仍分别满足，Batch Review 不自动替代（v0.9.80）。

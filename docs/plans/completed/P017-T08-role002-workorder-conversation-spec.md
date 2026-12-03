@@ -2,9 +2,9 @@
 title: P017-T08 ROLE-002 只读工具（工单概况与会话统计）（P2）
 status: Archived
 version: 1.0.3
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - 九轮差量独立审查（2026-11-25）PASS；负责人目标环境验收待李彬
+  - 九轮差量独立审查（2026-11-25）PASS；负责人目标环境验收待项目负责人
 created_at: 2026-11-25
 last_updated: 2026-11-27
 plan_id: P017-T08

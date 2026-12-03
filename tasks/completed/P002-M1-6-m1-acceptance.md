@@ -8,12 +8,12 @@
 - 步骤：P002-M1-6（冻结记录与里程碑验收）——本文件覆盖"M1 人工验收执行 + 团队层文档同步（CURRENT / P002 / P001 / CHANGELOG）"。冻结记录见 `tasks/P002-M1-6-browser-perf-freeze.md`、`tasks/P002-M1-6-python-version-sync.md`，MiMo 验证见 `tasks/P002-M1-6-mimo-connectivity.md`。
 
 ## 目标
-按 Delivery Plan M1 完成定义与人工验收清单执行 M1 验收（opencode 代执行并记录、曾旭辉独立复核），并同步更新 `docs/CURRENT.md`、`docs/plans/active/P002-*.md`、`docs/plans/active/P001-*.md` 进度与 `CHANGELOG.md`，正式关闭 `BLK-QS-002/003` 并宣布 M1 工程底座里程碑完成。
+按 Delivery Plan M1 完成定义与人工验收清单执行 M1 验收（opencode 代执行并记录、纵向业务负责人独立复核），并同步更新 `docs/CURRENT.md`、`docs/plans/active/P002-*.md`、`docs/plans/active/P001-*.md` 进度与 `CHANGELOG.md`，正式关闭 `BLK-QS-002/003` 并宣布 M1 工程底座里程碑完成。
 
 ## 假设（项目负责人 2026-08-12 已确认）
-1. **验收执行方式**：opencode（本仓库协作使用的 AI 编码工具，沿用"受李彬委托代曾旭辉执行独立 Review"的既有惯例）在当前环境代执行验收步骤：真实运行命令并记录输出作为证据，不凭空声明"理论上通过"。李彬确认证据有效，曾旭辉独立复核验收记录（GitHub Review 或当面确认），复核结论记入 evidence。
+1. **验收执行方式**：opencode（本仓库协作使用的 AI 编码工具，沿用"受项目负责人委托执行独立 Review"的既有惯例）在当前环境代执行验收步骤：真实运行命令并记录输出作为证据，不凭空声明"理论上通过"。项目负责人确认证据有效，纵向业务负责人独立复核验收记录（GitHub Review 或当面确认），复核结论记入 evidence。
 2. **人工验收清单**（P002 §9 与 Delivery Plan M1 人工验收合并）：
-   - A. 两名成员各自从零按 README 启动 local 环境成功（本次由 opencode 代执行启动流程并留存命令输出，曾旭辉独立复核）；
+   - A. 两名成员各自从零按 README 启动 local 环境成功（本次由 opencode 代执行启动流程并留存命令输出，纵向业务负责人独立复核）；
    - B. 浏览器打开 Web 骨架页，确认 Nginx 同源代理与登录占位页可访问；
    - C. 数据库侧检查 Flyway 迁移历史与 RLS Policy 生效；
    - D. Agent Runtime 健康检查与 serviceAuth 验签演示。
@@ -96,7 +96,7 @@
 - [ ] CI 首个构建绿色（verify + security）
 - [ ] CURRENT / P002 / P001 / CHANGELOG 同步完成
 - [ ] 遗留决策（SecurityContext）已登记、真实密钥 MiMo 延后 M4 已注明
-- [ ] 曾旭辉独立复核验收记录（结论记入 evidence）
+- [ ] 纵向业务负责人独立复核验收记录（结论记入 evidence）
 
 ## 测试标准
 - [ ] 验证命令：`npm run verify`、`npm run verify:security`；Docker `docker compose ps` 全部 healthy

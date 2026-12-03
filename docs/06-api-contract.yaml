@@ -2,11 +2,11 @@ x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
   version: 1.1.101
-  owner: 李彬
+  owner: 项目负责人
   reviewers:
-    - 曾旭辉
-    - opencode（受李彬委托代曾旭辉执行独立 Review）
-    - ZCode（受李彬委托执行 v1.0.3 Review）
+    - 纵向业务负责人
+    - opencode（受项目负责人委托执行独立 Review）
+    - ZCode（受项目负责人委托执行 v1.0.3 Review）
   last_updated: 2026-11-27
   last_reviewed: 2026-10-04
   source_of_truth_for:
@@ -12937,7 +12937,7 @@ x-resolved:
       operation description明确B2已完成历史快照重放与B4新Key/过期Key状态门禁。真实Migration、事务、并发、清理和HTTP验证属于已授权实施的验收门禁。
   - 编号: BLK-API-001
     内容: 本契约 Draft 需要项目负责人 Review 确认后转为 Active。
-    解决: opencode 受李彬委托代曾旭辉完成独立 Review（2026-08-07），逐项校准 PRD、Domain Model、
+    解决: opencode 受项目负责人委托完成独立 Review（2026-08-07），逐项校准 PRD、Domain Model、
       System Design、Agent Spec、ADR-002/003/013，确认权限、状态机、幂等、serviceAuth 全部一致，
       展示级假设 API-ASM-001~005 已确认，未发现新增 Blocking。
   - 编号: BLK-API-002
@@ -12971,7 +12971,7 @@ x-revisions:
       collectionTaskId/reminderId 引用 DRAFT_LETTER 草稿；关闭 BLK-API-002/003（登记 x-resolved）。
   - 版本: 1.0.0
     日期: 2026-08-07
-    内容: opencode 受李彬委托代曾旭辉完成独立 Review，逐项校准 Active PRD、Domain Model、System
+    内容: opencode 受项目负责人委托完成独立 Review，逐项校准 Active PRD、Domain Model、System
       Design、Agent Spec、ADR-002/003/013；确认权限（x-roles）、状态机引用、幂等、serviceAuth
       与 §16.1 一致；确认展示级假设 API-ASM-001~005；关闭 BLK-API-001，转为 Active。
   - 版本: 1.0.1

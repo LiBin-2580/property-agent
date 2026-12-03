@@ -2,9 +2,9 @@
 title: 物业 Agent V1 产品需求文档
 status: Active
 version: 1.1.61
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - Codex（受李彬委托执行独立 Review）
+  - Codex（受项目负责人委托执行独立 Review）
 last_updated: 2026-11-26
 last_reviewed: 2026-10-04
 source_of_truth_for:
@@ -553,7 +553,7 @@ V1 必须同时满足：
 - [x] L1/L2/L3 产品级动作基线已经给出。
 - [x] 验收标准使用可观察输入、操作和结果描述。
 - [x] `BLK-PRD-001` 至 `BLK-PRD-008` 已全部关闭并传播到需求与验收。
-- [x] 李彬完成业务确认。
+- [x] 项目负责人完成业务确认。
 - [x] `BLK-PRD-009` 已由项目负责人确认并传播到权限、规则和验收。
 - [x] 独立 Review 完成，Blocking 为零。
 

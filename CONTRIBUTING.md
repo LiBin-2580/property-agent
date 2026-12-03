@@ -2,9 +2,9 @@
 title: 双人协作规范
 status: Active
 version: 1.1.3
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - 曾旭辉
+  - 纵向业务负责人
 last_updated: 2026-11-19
 last_reviewed: 2026-08-05
 source_of_truth_for:
@@ -22,12 +22,12 @@ related_documents:
 
 | 角色 | 成员 | 主要职责 | 必须共同确认 |
 |---|---|---|---|
-| 产品与技术负责人 | 李彬 | 产品方向、架构、领域模型、Agent 治理、里程碑、最终验收和合并决策 | V1 范围、核心流程、核心工程边界 |
-| 纵向业务功能负责人 | 曾旭辉 | 独立业务模块的页面、API、业务逻辑、测试、核心 PR Review 和回归验证 | 状态机、API、数据库、Agent 权限 |
+| 产品与技术负责人 | 项目负责人 | 产品方向、架构、领域模型、Agent 治理、里程碑、最终验收和合并决策 | V1 范围、核心流程、核心工程边界 |
+| 纵向业务功能负责人 | 纵向业务负责人 | 独立业务模块的页面、API、业务逻辑、测试、核心 PR Review 和回归验证 | 状态机、API、数据库、Agent 权限 |
 
 实际开发优先按业务纵向模块分工，避免长期固定为“一个人只写前端、一个人只写后端”。
 
-两人技术能力接近。李彬承担总体责任，但曾旭辉应独立负责分配到的完整纵向模块，不作为单纯辅助角色。
+两人技术能力接近。项目负责人承担总体责任，但纵向业务负责人应独立负责分配到的完整纵向模块，不作为单纯辅助角色。
 
 ## 2. 分支与合并策略
 
@@ -43,7 +43,7 @@ related_documents:
 
 当前仓库为 GitHub 免费账号下的私有仓库，GitHub 不提供可用的服务端 Branch Protection 或 Repository Ruleset。仓库使用以下软约束，待账号能力允许后再升级为服务端强制规则：
 
-1. `.github/CODEOWNERS` 为全部变更自动请求李彬和曾旭辉 Review。
+1. `.github/CODEOWNERS` 为全部变更自动请求项目负责人和纵向业务负责人 Review。
 2. `.github/pull_request_template.md` 统一 PR 的影响、验证、风险和验收信息。
 3. `.githooks/pre-push` 在本地拒绝直接推送 `main`。
 

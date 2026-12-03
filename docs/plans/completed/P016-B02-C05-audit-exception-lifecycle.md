@@ -3,9 +3,9 @@ title: P016-B02-C05 审计异常 Case 生命周期实施计划
 plan_id: P016-B02-C05
 status: Archived
 version: 0.5.0
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - 曾旭辉
+  - 纵向业务负责人
 created_at: 2026-10-03
 last_updated: 2026-10-04
 scope:

@@ -3,7 +3,7 @@
 | 字段 | 值 |
 |---|---|
 | 任务 ID | P018 Phase 3（`P018-P3-T01`～`T05`） |
-| 验收负责人 | 李彬 |
+| 验收负责人 | 项目负责人 |
 | 验收状态 | **PASS（2026-11-27 负责人确认验收通过）** |
 | 关联规格 | [P018-phase3-multi-agent-spec.md](../../plans/completed/P018-phase3-multi-agent-spec.md)（Active v1.0.1） |
 | 评审与证据 | [implementation-review.md](./implementation-review.md) · `temp/p018-p3/multi-agent-eval-live.json` |

@@ -2,9 +2,9 @@
 title: 项目文档地图
 status: Active
 version: 1.88.125
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - 曾旭辉
+  - 纵向业务负责人
 last_updated: 2026-11-27
 last_reviewed: 2026-10-04
 source_of_truth_for:
@@ -33,33 +33,33 @@ related_documents:
 
 | 文档 | 作用 | 状态 | 负责人 |
 |---|---|---|---|
-| `AGENTS.md` | Codex 工作规则、任务路由和完成门禁 | Active | 李彬 |
-| `CLAUDE.md` | Claude Code 适配入口，复用 `AGENTS.md` 和项目级 Skill | Active | 李彬 |
-| `README.md` | 项目说明、安装、运行和文档入口 | Active | 李彬 |
-| `apps/miniapp/README.md` | 业主/维修微信小程序的本地开发、构建和演示入口；实现状态以 `docs/CURRENT.md` 与 P013 实施计划为准 | Active | 曾旭辉 |
-| `CONTRIBUTING.md` | 双人协作、分支、PR 和 Review 规则 | Active | 李彬 |
-| `.env.example` | 环境变量契约 | Active | 李彬 |
-| `CHANGELOG.md` | 已交付用户可见变化 | Active | 李彬 |
-| `docs/improvements.md` | 产品改进记录：体验问题、根因分析、改进方案与实施状态（IMP 编号体系，Active v1.2.1） | Active | 李彬 |
-| `docs/PLANS.md` | ExecPlan 创建和维护规范 | Active | 李彬 |
+| `AGENTS.md` | Codex 工作规则、任务路由和完成门禁 | Active | 项目负责人 |
+| `CLAUDE.md` | Claude Code 适配入口，复用 `AGENTS.md` 和项目级 Skill | Active | 项目负责人 |
+| `README.md` | 项目说明、安装、运行和文档入口 | Active | 项目负责人 |
+| `apps/miniapp/README.md` | 业主/维修微信小程序的本地开发、构建和演示入口；实现状态以 `docs/CURRENT.md` 与 P013 实施计划为准 | Active | 纵向业务负责人 |
+| `CONTRIBUTING.md` | 双人协作、分支、PR 和 Review 规则 | Active | 项目负责人 |
+| `.env.example` | 环境变量契约 | Active | 项目负责人 |
+| `CHANGELOG.md` | 已交付用户可见变化 | Active | 项目负责人 |
+| `docs/improvements.md` | 产品改进记录：体验问题、根因分析、改进方案与实施状态（IMP 编号体系，Active v1.2.1） | Active | 项目负责人 |
+| `docs/PLANS.md` | ExecPlan 创建和维护规范 | Active | 项目负责人 |
 | `docs/CURRENT.md` | 当前里程碑、任务、阻塞和下一步 | Active | 当前任务负责人 |
 
 ## 稳定产品与工程文档
 
 | 文档 | 权威范围 | 状态 | 负责人 |
 |---|---|---|---|
-| `docs/01-project-context.md` | 产品定位、用户、问题、长期边界和约束 | Active | 李彬 |
-| `docs/02-v1-prd.md` | 完整 V1 范围、需求和产品验收目标（Active v1.1.51；含27.d批量催缴FR-COL-012～014、Phase 7～9 FR-BILL-016/017与FR-COL-016、B06/B07 FR-AGT-003/006与FR-OPS-006） | Active | 李彬 |
-| `docs/03-product-design.md` | 页面、流程和交互状态（Active v1.1.58；含PAGE-COL-001 27.d跨页选择与批量结果、B06/B07页面及PR #79错误反馈、操作保护、超时与旧快照规则） | Active | 李彬 |
-| `docs/04-domain-model.md` | 实体、状态机和业务不变量（Active v1.1.31；含27.d节点防重、批次/逐项状态和安全重试、15.c/29 CollectionStrategy与16.d调价状态） | Active | 李彬 |
-| `docs/05-system-design.md` | 架构、模块、依赖和工程约束（Active v1.1.43；含27.d异步编排、V33与同事务站内消息、解析进程保守恢复、B06 Runtime运维快照与单Run状态只读契约） | Active | 李彬 |
-| `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active x-doc v1.1.71；含27.d批量受理/查询/重试、Phase 7～9收费标准导入/调价与催缴策略、B06/B07运维概览与工作台契约） | Active | 李彬 |
-| `docs/07-ai-agent-spec.md` | Agent 行为、工具权限、降级和评测（Active v1.3.12；含员工创建会话不触发 Agent） | Active | 李彬 |
-| `docs/08-quality-spec.md` | 测试、质量门禁和验收方法（Active v1.4.63；含TEST-COL-27D/TEST-SEC-27D/TEST-WEB-27D及TEST-BILL-31/TEST-COL-29/TEST-BILL-16D/TEST-COL-14F） | Active | 李彬 |
-| `docs/09-delivery-plan.md` | 完整 V1 里程碑和交付顺序 | Active | 李彬 |
-| `docs/traceability-matrix.md` | 需求到设计、API、验收和测试的映射（Active v1.1.61；含27.d、B05 Phase 7～9与B06/B07增量追踪） | Active | 李彬 |
-| `docs/design-system.md` | 三端“可信智能运营”视觉基线：Design Token、布局、Agent/Risk 语义与 Review 门禁（Active v2.1.1，含管理端原型局部规则及小程序基线） | Active | 李彬 |
-| `docs/coding-conventions.md` | Java、Python 与三端前端编码约定（含管理端局部 Token、小程序工程约定及截图 Review 纪律，Active v1.4.3；引用 ADR-021/023 的独立限定只读查询例外） | Active | 李彬 |
+| `docs/01-project-context.md` | 产品定位、用户、问题、长期边界和约束 | Active | 项目负责人 |
+| `docs/02-v1-prd.md` | 完整 V1 范围、需求和产品验收目标（Active v1.1.51；含27.d批量催缴FR-COL-012～014、Phase 7～9 FR-BILL-016/017与FR-COL-016、B06/B07 FR-AGT-003/006与FR-OPS-006） | Active | 项目负责人 |
+| `docs/03-product-design.md` | 页面、流程和交互状态（Active v1.1.58；含PAGE-COL-001 27.d跨页选择与批量结果、B06/B07页面及PR #79错误反馈、操作保护、超时与旧快照规则） | Active | 项目负责人 |
+| `docs/04-domain-model.md` | 实体、状态机和业务不变量（Active v1.1.31；含27.d节点防重、批次/逐项状态和安全重试、15.c/29 CollectionStrategy与16.d调价状态） | Active | 项目负责人 |
+| `docs/05-system-design.md` | 架构、模块、依赖和工程约束（Active v1.1.43；含27.d异步编排、V33与同事务站内消息、解析进程保守恢复、B06 Runtime运维快照与单Run状态只读契约） | Active | 项目负责人 |
+| `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active x-doc v1.1.71；含27.d批量受理/查询/重试、Phase 7～9收费标准导入/调价与催缴策略、B06/B07运维概览与工作台契约） | Active | 项目负责人 |
+| `docs/07-ai-agent-spec.md` | Agent 行为、工具权限、降级和评测（Active v1.3.12；含员工创建会话不触发 Agent） | Active | 项目负责人 |
+| `docs/08-quality-spec.md` | 测试、质量门禁和验收方法（Active v1.4.63；含TEST-COL-27D/TEST-SEC-27D/TEST-WEB-27D及TEST-BILL-31/TEST-COL-29/TEST-BILL-16D/TEST-COL-14F） | Active | 项目负责人 |
+| `docs/09-delivery-plan.md` | 完整 V1 里程碑和交付顺序 | Active | 项目负责人 |
+| `docs/traceability-matrix.md` | 需求到设计、API、验收和测试的映射（Active v1.1.61；含27.d、B05 Phase 7～9与B06/B07增量追踪） | Active | 项目负责人 |
+| `docs/design-system.md` | 三端“可信智能运营”视觉基线：Design Token、布局、Agent/Risk 语义与 Review 门禁（Active v2.1.1，含管理端原型局部规则及小程序基线） | Active | 项目负责人 |
+| `docs/coding-conventions.md` | Java、Python 与三端前端编码约定（含管理端局部 Token、小程序工程约定及截图 Review 纪律，Active v1.4.3；引用 ADR-021/023 的独立限定只读查询例外） | Active | 项目负责人 |
 
 ## 过程文档
 

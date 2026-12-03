@@ -4,7 +4,7 @@
 - 日期：2026-11-27
 - 数据集：`tests/agent_eval/wiki_retrieval/`
 - 评测入口：`python -m agent_eval.wiki_retrieval`（实现见 `tests/agent_eval/wiki_retrieval/harness.py`）
-- 结论：**107 题真实模型（`deepseek-flash`）Live 评测已执行并通过全部 4 项数值门槛**（Recall@3 `1.000`、Precision@1 `0.957`、无答案识别率 `1.000`、回答忠实度 `1.000`、回答率 `1.000`、执行异常 `0`，退出码 `0`）；**负责人（李彬）已于 2026-11-27 确认认可该 107 题数据集口径与 Live 评测结果作为 ADR-024 Phase 1 门槛证据**。
+- 结论：**107 题真实模型（`deepseek-flash`）Live 评测已执行并通过全部 4 项数值门槛**（Recall@3 `1.000`、Precision@1 `0.957`、无答案识别率 `1.000`、回答忠实度 `1.000`、回答率 `1.000`、执行异常 `0`，退出码 `0`）；**项目负责人已于 2026-11-27 确认认可该 107 题数据集口径与 Live 评测结果作为 ADR-024 Phase 1 门槛证据**。
 
 ## 1. 数据集
 
@@ -91,7 +91,7 @@ PYTHONPATH=../agent-runtime/src ../agent-runtime/.venv/Scripts/python.exe \
 说明与签收记录：
 
 - 4 项量化指标在当前 107 题数据集上全部通过，证明受控两步式 LLM Wiki 目录导航在 `deepseek-flash` 上具备高召回、高首命中与零数字编造表现；
-- 负责人（李彬）已于 2026-11-27 确认认可本 107 题数据集口径并签收 ADR-024 Phase 1 检索门槛证据，同时确认完成 [page-acceptance-checklist.md](page-acceptance-checklist.md) 手工闭环与视觉验收。
+- 项目负责人已于 2026-11-27 确认认可本 107 题数据集口径并签收 ADR-024 Phase 1 检索门槛证据，同时确认完成 [page-acceptance-checklist.md](page-acceptance-checklist.md) 手工闭环与视觉验收。
 
 ## 5. 测试与回归
 

@@ -3,9 +3,9 @@ title: M7 智能追缴与争议落地计划
 plan_id: P008
 status: Archived
 version: 1.0.0
-owner: 曾旭辉
+owner: 纵向业务负责人
 reviewers:
-  - 李彬
+  - 项目负责人
 created_at: 2026-08-29
 last_updated: 2026-09-09
 scope:

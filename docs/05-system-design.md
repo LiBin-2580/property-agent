@@ -2,9 +2,9 @@
 title: 物业 Agent V1 系统设计
 status: Active
 version: 1.1.56
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - opencode（受李彬委托代曾旭辉执行独立 Review）
+  - opencode（受项目负责人委托执行独立 Review）
 last_updated: 2026-11-26
 last_reviewed: 2026-10-04
 source_of_truth_for:
@@ -45,7 +45,7 @@ related_documents:
 
 本文档把 Active 的 Project Context、V1 PRD、Product Design、Domain Model 和 ADR 转换为可实施的系统架构、模块边界和工程约束，不重新定义产品范围、页面行为、领域状态机或 Agent 风险等级。
 
-项目负责人已确认全部 System Design 架构决策：`ADR-003` 与 `ADR-004` 固定独立 Python LangGraph Agent Runtime、JDK 17 和 Python 3.13.12；`ADR-005` 至 `ADR-011` 固定无 Redis、多端 Web、前后端技术栈、PostgreSQL RLS、Outbox 内部 HTTP 和 MyBatis-Plus；`ADR-012` 固定比赛部署、文件、安全与恢复基线。本文档已完成与 Active Product Design、Domain Model 的交叉校准，并由 opencode 受李彬委托代曾旭辉完成独立 Review，未发现新增 Blocking，当前为 `Active`，可以作为 API Contract、AI Agent Spec 与后续编码的架构依据；产品整体仍须通过编码就绪门禁。
+项目负责人已确认全部 System Design 架构决策：`ADR-003` 与 `ADR-004` 固定独立 Python LangGraph Agent Runtime、JDK 17 和 Python 3.13.12；`ADR-005` 至 `ADR-011` 固定无 Redis、多端 Web、前后端技术栈、PostgreSQL RLS、Outbox 内部 HTTP 和 MyBatis-Plus；`ADR-012` 固定比赛部署、文件、安全与恢复基线。本文档已完成与 Active Product Design、Domain Model 的交叉校准，并由 opencode 受项目负责人委托完成独立 Review，未发现新增 Blocking，当前为 `Active`，可以作为 API Contract、AI Agent Spec 与后续编码的架构依据；产品整体仍须通过编码就绪门禁。
 
 ## 2. 设计目标与约束
 
@@ -807,7 +807,7 @@ Blocking：
 
 ## 22.1 独立 Review 结果
 
-2026 年 8 月 6 日，opencode 受李彬委托代曾旭辉执行独立 Review，检查范围包括：全文与 `ADR-003` 至 `ADR-012` 逐项一致性，与 Active 的 Project Context、V1 PRD、Product Design、Domain Model 交叉校准，以及与 P001 ExecPlan 里程碑 4 验收条件的比对。已确认以下事实无冲突：
+2026 年 8 月 6 日，opencode 受项目负责人委托执行独立 Review，检查范围包括：全文与 `ADR-003` 至 `ADR-012` 逐项一致性，与 Active 的 Project Context、V1 PRD、Product Design、Domain Model 交叉校准，以及与 P001 ExecPlan 里程碑 4 验收条件的比对。已确认以下事实无冲突：
 
 - 独立 Python LangGraph Agent Runtime、Subgraph、Java Tool API 与 L2 interrupt 恢复边界（ADR-003）。
 - JDK 17、Python 3.13.12 与前端、后端、数据访问、数据库隔离、Outbox 通信、部署安全恢复基线（ADR-004 至 ADR-012）。
@@ -860,7 +860,7 @@ Java 与 Python 读取同一份型号能力目录。受理用共享锁固定型�
 - 2026-08-06：项目负责人将 Java 数据访问方案由 JPA/Hibernate 调整为 MyBatis-Plus；创建并激活 ADR-011，替代 ADR-008，保留 Flyway 与 PostgreSQL `FORCE RLS` 边界，形成 Draft v0.10.0。
 - 2026-08-06：按项目负责人“当前只确定系统架构”的边界，移除架构文档中的虚构验证命令，将精确 patch、锁文件、真实数据库测试与 MiMo 联调下沉为实现门禁；关闭 `BLK-SYS-001`、`BLK-SYS-007`，形成 Draft v0.11.0。
 - 2026-08-06：项目负责人确认部署拓扑、文件限制、RPO/RTO 与服务端 Session 方案；创建并激活 ADR-012，关闭全部 System Design Blocking，完成与 Active Product Design、Domain Model 的交叉校准，进入 Review v0.12.0。
-- 2026-08-06：opencode 受李彬委托代曾旭辉完成独立 Review，未发现新增 Blocking；顺手修正技术栈表标注与架构图任务表归属表述；文档转为 Active v1.0.0。
+- 2026-08-06：opencode 受项目负责人委托完成独立 Review，未发现新增 Blocking；顺手修正技术栈表标注与架构图任务表归属表述；文档转为 Active v1.0.0。
 - 2026-08-12：M1/P002 落实后的版本基线同步：Python 3.13.14 → 3.13.12（Agent Runtime 实际采用，uv standalone 最高支持，见 ADR-004 修订记录）；§17 统一验证命令回填为已落地命令（`npm run verify` / `verify:security`）；ADR-007/009/011 精确版本锁定补充。
 - 2026-08-19：§16.2 补 Nginx 部署形态注记——本地开发（`host.docker.internal:8080`）与比赛部署（compose 服务名 `http://server:8080`）差异与回归要求（v1.0.2，P003-M2-6）。
 - 2026-09-03：§10.2 M8-3a 来源 SPI 冻结——`FailedTaskSourceHandler`（sourceType/findSource/submitRetry）和 `FailedTaskRetryResultService`（recovered/failed）接口契约；operations 只依赖自己的 API/SPI；V24_2 Migration 规范（v1.0.3，P009-M8-3a）。

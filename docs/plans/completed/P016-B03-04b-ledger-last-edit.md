@@ -3,9 +3,9 @@ title: P016 B03 04.b 台账最近编辑时间实施计划
 plan_id: P016-B03-04B
 status: Archived
 version: 0.1.2
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - 曾旭辉
+  - 纵向业务负责人
 created_at: 2026-10-07
 last_updated: 2026-10-07
 scope:

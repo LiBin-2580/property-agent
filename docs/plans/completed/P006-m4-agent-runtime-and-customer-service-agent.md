@@ -3,9 +3,9 @@ title: M4 Agent 运行时底座与客服 Agent 落地计划
 plan_id: P006
 status: Completed
 version: 1.0.0
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - 曾旭辉
+  - 纵向业务负责人
 created_at: 2026-08-21
 last_updated: 2026-08-21
 scope:
@@ -285,7 +285,7 @@ api-client 已按契约 v1.0.2 生成且含 M4 全部 8 个操作类型（M2-5 �
 
 （决策需项目负责人确认后生效；假设不改变业务含义，记录并等待确认。）
 
-- **决策 1（项目负责人已确认，2026-08-21）**：M4 由李彬独立承担全部范围（原分工：李彬负责 Agent 运行时底座与 agentbridge 门禁管线、曾旭辉负责客服 Agent Subgraph 与 eval 首批；团队调整后由李彬统一执行，与 P004 决策 3、P007 决策 1 同模式）；**同步动作在 ExecPlan 批准时立即执行（更新 `docs/09-delivery-plan.md` §2.5 分工、§6.2 并行表与 M4 节负责人），不等 M4-6**。
+- **决策 1（项目负责人已确认，2026-08-21）**：M4 由项目负责人独立承担全部范围（原分工：项目负责人负责 Agent 运行时底座与 agentbridge 门禁管线、纵向业务负责人负责客服 Agent Subgraph 与 eval 首批；团队调整后由项目负责人统一执行，与 P004 决策 3、P007 决策 1 同模式）；**同步动作在 ExecPlan 批准时立即执行（更新 `docs/09-delivery-plan.md` §2.5 分工、§6.2 并行表与 M4 节负责人），不等 M4-6**。
 - **决策 2（项目负责人已确认，2026-08-21）**：新增 Python 生产依赖 `langgraph-checkpoint-postgres`（含 psycopg），用于 `agent_runtime` 库 LangGraph Checkpoint 持久化（System Design §7.4 与 §10.5 已确认 PostgreSQL Checkpointer 为推荐方案）；Checkpoint 表经 PostgresSaver setup 幂等建立（不进入 Flyway，agent_runtime 库由 Python 侧管理）。理由：LangGraph 持久化恢复（L2 interrupt/人工恢复）依赖 Checkpoint 存储，关系库方案符合 ADR-005/010 不引入 Redis 的边界。
 - **决策 3（项目负责人已确认，2026-08-21）**：M4 阶段客服 Agent 识别到报修（ROUTE_TO_REPAIR）或缴费/拒缴（ROUTE_TO_COLLECTION）意图时创建人工任务转人工（create-work-item），不接线跨 Subgraph 路由；M5 接入维修 Subgraph、M7 接入财务 Subgraph 后改为跨 Subgraph 协作（Agent Spec §9.1 分阶段口径，与 AC-008 分阶段验收风格一致）。理由：维修/财务 Subgraph 与对应业务模块在 M5/M7 建立，M4 不存在可路由目标；转人工保证业务不丢且符合"多意图全部保留并分别关联流程"。
 - **决策 4（待项目负责人确认）**：`AgentRunDispatcher` 采用独立调度组件（`@Scheduled fixedDelay=2000`），不复用 `WorkerDispatcher` 的 workflow_task 领取路径。理由：agent_run 表自带 Run 专属状态机（QUEUED→RUNNING→WAITING_APPROVAL/WAITING_HUMAN→SUCCEEDED/FAILED/CANCELLED）与 Runtime 交互语义（提交 + 轮询回写），与 workflow_task（PENDING→RUNNING→SUCCEEDED/RETRY_WAIT/FAILED）语义不同；两者共享同一领取模式（SKIP LOCKED + 数据库租约 + at-least-once，System Design §10.2），workflow_task 仍承载业务任务（导入/扫描等）。轮询间隔 fixedDelay=2000 毫秒：登记 Run 时同步置 processing_state=PROCESSING（页面 10 秒内可见处理中），投递与状态回写各约 2 秒延迟，满足 NFR-PERF-003（问题 8/9/20）。

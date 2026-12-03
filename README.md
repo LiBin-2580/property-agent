@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent 项目说明与运行入口
 status: Active
-version: 1.8.7
-owner: 李彬
+version: 1.8.8
+owner: 项目负责人
 reviewers:
-  - 曾旭辉
-last_updated: 2026-11-19
+  - 纵向业务负责人
+last_updated: 2026-12-03
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 项目安装与运行入口
@@ -23,7 +23,7 @@ related_documents:
 
 面向住宅小区物业团队的 AI 运营系统，通过多个 Agent 处理低风险重复工作，并协助物业人员审批或接管高风险业务。项目持续建设完整 V1，并在比赛交付后继续用于商务推广和产品化。
 
-GitHub 私有仓库：`git@github.com:LiBin-2580/property-agent.git`。
+GitHub 仓库地址将在公开发布时更新。
 
 ## 从这里开始
 

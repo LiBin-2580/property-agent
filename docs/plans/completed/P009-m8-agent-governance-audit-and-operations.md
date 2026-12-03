@@ -3,9 +3,9 @@ title: M8 Agent 治理、审计与运营看板落地计划
 plan_id: P009
 status: Active
 version: 1.3.14
-owner: 曾旭辉
+owner: 纵向业务负责人
 reviewers:
-  - 李彬
+  - 项目负责人
 created_at: 2026-08-31
 last_updated: 2026-09-14
 scope:
@@ -296,7 +296,7 @@ M8-3 拆分为 M8-3a～M8-3g 七个阶段，严格按顺序执行。
 
 - 更新 API Contract、Agent Spec（仅实现状态/Prompt 变化时）、Quality/Traceability（仅事实变化时）、P009、CURRENT、00-index、CHANGELOG。
 - 生成 `evidence/P009-M8-evidence.md` 和 TEST-UAT-001 脚本。
-- 李彬执行或授权真实浏览器黄金场景验收；验收前 P009 不归档。
+- 项目负责人执行或授权真实浏览器黄金场景验收；验收前 P009 不归档。
 
 ## 8. 实施就绪门禁
 
@@ -321,7 +321,7 @@ M8-3 拆分为 M8-3a～M8-3g 七个阶段，严格按顺序执行。
 
 ### 达到 Ready 的条件
 
-- [x] 李彬确认 BLK-P009-001～005（2026-08-31 确认）。
+- [x] 项目负责人确认 BLK-P009-001～005（2026-08-31 确认）。
 - [x] M8 stacked 分支同步方式确定（2026-08-31 确认：merge origin/main 后重新验证）。
 - [x] API Contract v1.0.9、Domain/Design 受影响事实传播完成，生成 Client 无 drift。
 - [x] P009 独立 Review 通过并转 Active。
@@ -368,9 +368,9 @@ git diff --check
 - [x] 2026-08-31：创建独立 M8 worktree/branch，完成权威文档和实现基线审计。
 - [x] 2026-08-31：创建 P009 Draft，暂定 Migration V23～V24，登记六项 Blocking。
 - [x] 2026-08-31：M8-0 — 形成解决方案并提交 Review（API v1.0.9：pause/resume 改 scopeType+scopeId，FailedTaskStatus 四态，角色域规则，看板口径，文档传播），3 轮 Review follow-up 完成（权限模型修正、FailedTask RETRY→FAILED、AuditActorType、businessDomain 角色裁剪）。
-- [x] 2026-08-31：李彬确认 M8-0 方案并允许 stacked implementation，BLK-P009-001～006 全部关闭，P009 转 Active v1.0.0。
+- [x] 2026-08-31：项目负责人确认 M8-0 方案并允许 stacked implementation，BLK-P009-001～006 全部关闭，P009 转 Active v1.0.0。
 - [x] 2026-09-01：M8-1 初版实现 V23 AuditEvent/Operations 基础并完成首轮 Review；CHECK/最小权限、OperationsEvent 事务幂等、失败审计独立事务及首批业务接线待 follow-up。
-- [x] 2026-09-01：按李彬要求合入 `origin/main`（20b6417）及最新 stacked M7（9a845df）；解决 `docs/00-index.md`、`docs/CURRENT.md` 冲突。合并后验证通过：Java 347/347、Python 88/88、前端 65/65、OpenAPI/Client/静态检查全绿。
+- [x] 2026-09-01：按项目负责人要求合入 `origin/main`（20b6417）及最新 stacked M7（9a845df）；解决 `docs/00-index.md`、`docs/CURRENT.md` 冲突。合并后验证通过：Java 347/347、Python 88/88、前端 65/65、OpenAPI/Client/静态检查全绿。
 - [x] 2026-09-01：M7 PR #33 已合入 main；M8 执行 `git merge origin/main` 同步（commit 1ea5f5e），冲突仅 `docs/CURRENT.md` 已解决。合并后验证：Java 361/361、Python 88/88、前端 73/73、OpenAPI/Client 全绿。
 - [x] 2026-09-01：M8-1 Review follow-up round 1 完成——V23 CHECK/最小权限/context 安全、OperationsEvent 类型安全、AuditEventService 重构（append/appendIsolated + REQUIRES_NEW + RLS GUCs）、OperationsEventListener（BEFORE_COMMIT）、幂等重放（DuplicateKeyException）、首批业务接线（LOGIN_SUCCEEDED/FAILED appendIsolated、TOOL_CALL SUCCESS/REJECTED、APPROVAL_DECISION 四态、FAILED_TASK_REGISTERED、WORK_ITEM_CREATED 幂等）、23 项审计集成测试。Java 361/361 全绿。
 - [x] 2026-09-01：M8-1 Review follow-up round 2——event_hash 幂等冲突检测、ApplicationEventPublisher 事务事件发布、ToolPipeline 真实 @Transactional、context 递归安全、业务域映射、Approval L2。Java 361/361。
@@ -441,7 +441,7 @@ git diff --check
 - 2026-08-31：M8 分支从 M7 `df7d57d` 创建，避免在 M7 分支混入 M8 规划；合并顺序固定为 M7 → M8。
 - 2026-08-31：P009 使用 Draft，未关闭 Blocking 前不写核心代码。
 - 2026-08-31：V23 确认为 Audit/Operations 基础，V24 为约束与投影补充；Migration 编号已确认占用。
-- 2026-08-31：李彬确认 M8 可在 M7 合并前通过 stacked branch 提前实施；合并方式为 `git merge origin/main`，不改写共享历史；冲突解决后必须重新跑全部门禁；M8 PR 不得早于 M7 合并。
+- 2026-08-31：项目负责人确认 M8 可在 M7 合并前通过 stacked branch 提前实施；合并方式为 `git merge origin/main`，不改写共享历史；冲突解决后必须重新跑全部门禁；M8 PR 不得早于 M7 合并。
 
 ## 15. 结果与复盘
 
@@ -484,7 +484,7 @@ M8-8 文档已通过既有独立 Review；P010 首轮代码 `e71b628` 及 follow
 - 2026-08-31：Review follow-up 轮 2 — 文档传播（Domain/Product Design/Quality/Traceability）、STATE-FT-001 完整路径、SECURITY 域规则。
 - 2026-08-31：Review follow-up 轮 3 — FailedTask RETRY→FAILED 回退路径、ENTITY-OPS-003、TEST-SM-010、AuditActorType、ROLE-003 修正。
 - 2026-08-31：Review follow-up 轮 4（最终）— businessDomain 角色裁剪、审批事件域映射、权限模型最终修正。
-- 2026-08-31：李彬确认 M8-0 方案并允许 stacked implementation；BLK-P009-001~006 全部 Closed；P009 Review → Active v1.0.0；编码就绪 Ready。
+- 2026-08-31：项目负责人确认 M8-0 方案并允许 stacked implementation；BLK-P009-001~006 全部 Closed；P009 Review → Active v1.0.0；编码就绪 Ready。
 - 2026-09-02：M8-1 全部实现完成（M8-1a/b/c/d），独立全量验证通过（Java 401/401、Python 89/89、前端 73/73）；P009 升级为 v1.1.0；等待项目负责人 Review。
 - 2026-09-02：M8-2 Review Blocking 修复——安全上下文从 TenantContext.current() 获取、权限移入 Service、真实目标校验、类型安全幂等、MockMvc 真实 HTTP 测试、V24_1 迁移。Java 427/427。等独立 Review 已 Approved。
 - 2026-09-03：M8-3a 失败任务契约与编码就绪（v1.2.0）——拆分 M8-3 为 M8-3a～M8-3g；新增 FailedTaskConflictProblem；OpenAPI v1.1.2；冻结 Migration V24_2、来源 SPI、business key；文档传播完成。仅文档/OpenAPI/Client 变更，不写 Migration/Controller/Service。

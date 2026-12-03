@@ -4,10 +4,10 @@ decision_id: ADR-023
 status: Active
 date: 2026-10-13
 owners:
-  - 李彬
+  - 项目负责人
 reviewers:
   - Codex（独立差量代码 Review）
-  - 李彬
+  - 项目负责人
 related_documents:
   - docs/05-system-design.md
   - docs/02-v1-prd.md

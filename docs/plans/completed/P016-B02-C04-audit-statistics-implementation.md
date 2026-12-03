@@ -2,9 +2,9 @@
 title: P016-B02-C04 审计统计实施计划
 status: Archived
 version: 0.4.0
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - 曾旭辉
+  - 纵向业务负责人
 last_updated: 2026-10-02
 last_reviewed: 2026-09-30
 source_of_truth_for:

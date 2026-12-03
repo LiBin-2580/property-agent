@@ -2,9 +2,9 @@
 title: ExecPlan 编写与维护规范
 status: Active
 version: 1.2.0
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - 曾旭辉
+  - 纵向业务负责人
 last_updated: 2026-10-12
 last_reviewed: 2026-08-05
 source_of_truth_for:

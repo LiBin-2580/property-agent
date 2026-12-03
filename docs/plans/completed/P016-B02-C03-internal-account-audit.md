@@ -3,9 +3,9 @@ title: P016-B02-C03 内部账号变更审计实施计划
 plan_id: P016-B02-C03
 status: Archived
 version: 1.0.0
-owner: 李彬
+owner: 项目负责人
 reviewers:
-  - 曾旭辉
+  - 纵向业务负责人
 last_updated: 2026-10-02
 source_of_truth_for:
   - C03 编码获批后的执行顺序、文件范围和验证记录
